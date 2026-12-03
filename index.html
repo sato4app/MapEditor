@@ -142,6 +142,18 @@
                     <button class="route-btn route-btn-clear" id="clearRouteBtn">クリア</button>
                 </div>
             </div>
+
+            <!-- ルートの置き換え: 測り直したルートの GeoJSON を比較用に読み込み、候補を選んで中間点を置き換える -->
+            <div class="route-compare">
+                <div class="route-button-row">
+                    <span class="route-label">比較用</span>
+                    <label for="routeCompareInput" class="route-btn" id="loadRouteCompareBtn">読み込み</label>
+                    <input type="file" id="routeCompareInput" accept=".geojson,.json" multiple style="display: none;" />
+                    <button class="route-btn" id="clearRouteCompareBtn">消去</button>
+                </div>
+                <div class="route-compare-files" id="routeCompareFiles"></div>
+                <div class="route-compare-candidates" id="routeCompareCandidates" style="display: none;"></div>
+            </div>
         </div>
 
         <div class="spot-panel" id="spotPanel" style="display: none;">

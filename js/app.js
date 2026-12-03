@@ -6,6 +6,7 @@ import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
 import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupClosureFileLoad, setupClosureFileExport } from './fileIO.js';
 import * as RouteEditor from './routeEditor.js';
+import * as RouteCompare from './routeCompare.js';
 import * as SpotEditor from './spotEditor.js';
 import * as AreaEditor from './areaEditor.js';
 import * as ClosureEditor from './closureEditor.js';
@@ -19,6 +20,9 @@ window.geoJsonLayer = geoJsonLayer;
 
 // ルート編集の初期化（ルートのポップアップを開く地図を設定）
 RouteEditor.initRouteEditor(map);
+
+// ルートの置き換え（比較用ルートの読み込み・候補の表示）の初期化
+RouteCompare.initRouteCompare({ map, markerMap, geoJsonLayer, getLoadedData });
 
 // 登録地点（通行止め・通行困難地点）の初期化
 ClosureEditor.initClosureEditor(map, geoJsonLayer);
@@ -113,6 +117,9 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
         } else if (this.value === MODES.AREA) {
             if (areaPanel) areaPanel.style.display = 'block';
         }
+
+        // 比較用ルートの線はルートの位置編集モードの間だけ表示する
+        RouteCompare.setRouteCompareVisible(this.value === MODES.ROUTE);
     });
 });
 
@@ -129,6 +136,7 @@ document.getElementById('routeStart').addEventListener('change', function () {
         if (RouteEditor.state.isDeleteMode) RouteEditor.exitDeleteMode(markerMap);
         RouteEditor.resetRouteHighlight(markerMap, map, getLoadedData());
     }
+    RouteCompare.updateRouteCompareSelection();
 });
 
 document.getElementById('routeEnd').addEventListener('change', function () {
@@ -139,6 +147,7 @@ document.getElementById('routeEnd').addEventListener('change', function () {
         if (RouteEditor.state.isDeleteMode) RouteEditor.exitDeleteMode(markerMap);
         RouteEditor.resetRouteHighlight(markerMap, map, getLoadedData());
     }
+    RouteCompare.updateRouteCompareSelection();
 });
 
 // route-dropdown-fullの変更イベントリスナー（ルートハイライト）
@@ -160,6 +169,9 @@ document.getElementById('routePath').addEventListener('change', function () {
 
     // 名称・英語名を選択したルートの値で表示
     RouteEditor.refreshRouteNameFields();
+
+    // 比較用ルートの候補を選択したルートのものにする
+    RouteCompare.updateRouteCompareSelection();
 });
 
 // ルートの名称・英語名の変更（Enterキーまたはフォーカス離脱で確定。GeoJSON出力時にルートのFeatureへ付与する）
@@ -365,6 +377,9 @@ document.getElementById('clearRouteBtn').addEventListener('click', async functio
     document.getElementById('routePath').value = '';
     RouteEditor.refreshRouteNameFields();
 
+    // 削除したルートの候補を外す（今のデータに無いルートは候補にしない）
+    RouteCompare.refreshRouteCompare();
+
     showMessage('ルートを削除(=クリア)しました', 'success');
 });
 
@@ -381,6 +396,7 @@ document.getElementById('resetDropdownBtn').addEventListener('click', function (
     document.getElementById('routeEnd').value = '';
     document.getElementById('routePath').value = '';
     RouteEditor.updateRouteLongDropdown(getLoadedData());
+    RouteCompare.updateRouteCompareSelection();
 });
 
 // ========================================

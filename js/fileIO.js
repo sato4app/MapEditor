@@ -4,6 +4,7 @@ import { DEFAULTS, MODES, NON_CLOSURE_TYPES, CLOSURE_DEFAULT_KIND } from './cons
 import { showMessage } from './message.js';
 import { updateStats, getDateString, getDateTimeIso } from './stats.js';
 import { extractPointsAndRoutes, updateDropdowns, initAllRouteLines, bindRoutePopup, parseRouteId, normalizeId, isSameId, importRouteNames, getRouteNames, setRouteName, refreshRouteNameFields, state as routeEditorState } from './routeEditor.js';
+import { refreshRouteCompare } from './routeCompare.js';
 import { extractSpots, updateSpotDropdown, highlightSpot, allSpots, isExtractDuplicateMode, isAddMoveSpotMode, makeSpotDraggable, bindSpotPopup, setSpotEnglishName, selectedSpotFeature } from './spotEditor.js';
 import { popupHtml, escapeHtml } from './popup.js';
 import { extractAreas, updateAreaDropdown, highlightArea, allAreas, bindAreaLabel } from './areaEditor.js';
@@ -641,6 +642,9 @@ export function setupGeoJsonLoad(map, geoJsonLayer, markerMap, spotMarkerMap, ar
             extractPointsAndRoutes(data);
             updateDropdowns(data);
             initAllRouteLines(data, geoJsonLayer);
+
+            // 比較用ルートの候補を、読み込み後のルートに対応付け直す
+            refreshRouteCompare();
 
             // スポット編集ドロップダウンを更新
             extractSpots(data);

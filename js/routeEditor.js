@@ -280,6 +280,11 @@ function readRouteName(props) {
     return name;
 }
 
+// type='route' LineString のプロパティから名称・英語名を読む（未設定の項目は空文字）
+export function readRouteNames(props) {
+    return { name: readRouteName(props), englishName: toTrimmedText(props.englishName) };
+}
+
 // 読み込んだ type='route' LineString から名称・英語名を取り込む。
 // 既に値がある項目は上書きしない（先に読み込んだ値・画面で編集した値を優先）
 export function importRouteNames(features) {
@@ -288,15 +293,28 @@ export function importRouteNames(features) {
         if (!props || props.type !== 'route' || !props.id) return;
         if (!f.geometry || f.geometry.type !== 'LineString') return;
 
+        const names = readRouteNames(props);
         const current = getRouteNames(props.id);
-        if (!current.name) setRouteName(props.id, 'name', readRouteName(props));
-        if (!current.englishName) setRouteName(props.id, 'englishName', toTrimmedText(props.englishName));
+        if (!current.name) setRouteName(props.id, 'name', names.name);
+        if (!current.englishName) setRouteName(props.id, 'englishName', names.englishName);
     });
 }
 
+// type='route' LineString のプロパティから開始・終了IDを読む。読めなければ null
+// startPoint/endPoint（v2.4 / GeoReferencer 形式）→ startPointGPS/endPointGPS が文字列の場合（v2.3 互換）
+export function readRouteEndpointIds(props) {
+    if (!props) return null;
+    if (props.startPoint && props.endPoint) {
+        return { startId: props.startPoint, endId: props.endPoint };
+    }
+    if (typeof props.startPointGPS === 'string' && typeof props.endPointGPS === 'string') {
+        return { startId: props.startPointGPS, endId: props.endPointGPS };
+    }
+    return null;
+}
+
 // routeId から startId / endId を取得
-// 優先順位: type='route' LineString の startPoint/endPoint（v2.4 / GeoReferencer 形式）
-// → startPointGPS/endPointGPS が文字列の場合（v2.3 互換） → routeId の正規表現フォールバック
+// 優先順位: type='route' LineString のプロパティ（readRouteEndpointIds） → routeId の正規表現フォールバック
 function getStartEndIds(routeId, loadedData) {
     if (loadedData && loadedData.features) {
         const routeFeature = loadedData.features.find(f =>
@@ -304,17 +322,22 @@ function getStartEndIds(routeId, loadedData) {
             f.properties.id === routeId &&
             f.geometry && f.geometry.type === 'LineString'
         );
-        if (routeFeature) {
-            const props = routeFeature.properties;
-            if (props.startPoint && props.endPoint) {
-                return { startId: props.startPoint, endId: props.endPoint };
-            }
-            if (typeof props.startPointGPS === 'string' && typeof props.endPointGPS === 'string') {
-                return { startId: props.startPointGPS, endId: props.endPointGPS };
-            }
-        }
+        const ids = routeFeature && readRouteEndpointIds(routeFeature.properties);
+        if (ids) return ids;
     }
     return parseRouteId(routeId);
+}
+
+// ルートの中間点（type='route_waypoint'）を waypoint_number 順に返す
+export function getSortedWaypoints(routeId, loadedData) {
+    if (!loadedData || !loadedData.features) return [];
+    return loadedData.features
+        .filter(f => f.properties && f.properties.route_id === routeId && f.properties.type === 'route_waypoint')
+        .sort((a, b) => {
+            const numA = parseInt(a.properties.waypoint_number) || 0;
+            const numB = parseInt(b.properties.waypoint_number) || 0;
+            return numA - numB;
+        });
 }
 
 // ポイントIDからフィーチャーを取得（ポイントGPS優先、スポットにフォールバック）
@@ -361,13 +384,13 @@ function findNearestFeature(features, refLat, refLng) {
     return nearest;
 }
 
-// GeoJSONから座標を取得
-export function getCoordinatesFromGeoJSON(routeId, loadedData) {
-    if (!loadedData || !loadedData.features) return null;
+// ルートの開始・終了ポイントの座標（[lat, lng]。見つからない側は null）
+export function getRouteEndpointLatLngs(routeId, loadedData) {
+    const none = { start: null, end: null };
+    if (!loadedData || !loadedData.features) return none;
 
-    const coordinates = [];
     const ids = getStartEndIds(routeId, loadedData);
-    if (!ids) return null;
+    if (!ids) return none;
 
     const startId = ids.startId;
     const endId = ids.endId;
@@ -397,18 +420,25 @@ export function getCoordinatesFromGeoJSON(routeId, loadedData) {
             : findNearestFeature(spots, refCoords[1], refCoords[0]);
     }
 
-    if (startFeature && startFeature.geometry && startFeature.geometry.coordinates) {
-        const [lng, lat] = startFeature.geometry.coordinates;
-        coordinates.push([lat, lng]);
-    }
+    const toLatLng = f => {
+        if (!f || !f.geometry || !f.geometry.coordinates) return null;
+        const [lng, lat] = f.geometry.coordinates;
+        return [lat, lng];
+    };
+    return { start: toLatLng(startFeature), end: toLatLng(endFeature) };
+}
 
-    const waypoints = loadedData.features
-        .filter(f => f.properties && f.properties.route_id === routeId && f.properties.type === 'route_waypoint')
-        .sort((a, b) => {
-            const numA = parseInt(a.properties.waypoint_number) || 0;
-            const numB = parseInt(b.properties.waypoint_number) || 0;
-            return numA - numB;
-        });
+// GeoJSONから座標を取得
+export function getCoordinatesFromGeoJSON(routeId, loadedData) {
+    if (!loadedData || !loadedData.features) return null;
+    if (!getStartEndIds(routeId, loadedData)) return null;
+
+    const coordinates = [];
+    const { start, end } = getRouteEndpointLatLngs(routeId, loadedData);
+
+    if (start) coordinates.push(start);
+
+    const waypoints = getSortedWaypoints(routeId, loadedData);
 
     waypoints.forEach(wp => {
         if (wp.geometry && wp.geometry.coordinates) {
@@ -431,10 +461,7 @@ export function getCoordinatesFromGeoJSON(routeId, loadedData) {
         }
     }
 
-    if (endFeature && endFeature.geometry && endFeature.geometry.coordinates) {
-        const [lng, lat] = endFeature.geometry.coordinates;
-        coordinates.push([lat, lng]);
-    }
+    if (end) coordinates.push(end);
 
     // ポイントGPS + route_waypoint から座標が取れた場合はそれを返す
     if (coordinates.length >= 2) return coordinates;
@@ -721,13 +748,7 @@ export function redrawWaypointMarkers(routeId, loadedData, markerMap, geoJsonLay
         markerMap.delete(routeId);
     }
 
-    const waypoints = loadedData.features
-        .filter(f => f.properties && f.properties.route_id === routeId && f.properties.type === 'route_waypoint')
-        .sort((a, b) => {
-            const numA = parseInt(a.properties.waypoint_number) || 0;
-            const numB = parseInt(b.properties.waypoint_number) || 0;
-            return numA - numB;
-        });
+    const waypoints = getSortedWaypoints(routeId, loadedData);
 
     const isSelected = state.selectedRouteId === routeId;
     const markerColor = isSelected ? '#ef454a' : '#f58220';
@@ -763,13 +784,7 @@ export function redrawWaypointMarkers(routeId, loadedData, markerMap, geoJsonLay
 export function updateWaypointCoordinates(routeId, waypointIndex, latlng, loadedData) {
     if (!loadedData || !loadedData.features) return;
 
-    const waypoints = loadedData.features
-        .filter(f => f.properties && f.properties.route_id === routeId && f.properties.type === 'route_waypoint')
-        .sort((a, b) => {
-            const numA = parseInt(a.properties.waypoint_number) || 0;
-            const numB = parseInt(b.properties.waypoint_number) || 0;
-            return numA - numB;
-        });
+    const waypoints = getSortedWaypoints(routeId, loadedData);
 
     if (waypoints[waypointIndex]) {
         waypoints[waypointIndex].geometry.coordinates = [latlng.lng, latlng.lat];
