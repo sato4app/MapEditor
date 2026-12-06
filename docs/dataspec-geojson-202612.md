@@ -654,6 +654,24 @@ GeoJSON 読み込み時、MapEditor はファイルレベルで次の処理を�
 
 読み込み時の中止条件や出力時の並び順などの振る舞いは、機能仕様書を参照してください。
 
+### 6.3 比較用ルート（GeoJSON）の読み込み
+
+ルートの位置編集モードの「比較用」で読み込む `.geojson` / `.json` です。測り直したルートを、今のデータのルートの中間点を置き換える候補として使います。読み込んだ内容は統合 GeoJSON の内部データには混ぜず、出力もしません。
+
+ファイルは `features` 配列を持つ FeatureCollection とし、ルートはルート ID ごとに 1 本として取り出します。
+
+| 取り出す値 | 読み取り元（上から順に探す） |
+|-----------|---------------------------|
+| 中間点 | `type: "route_waypoint"` の Point（`route_id` ごと、`waypoint_number` 順）→ `type: "route"` の LineString の座標（本アプリの出力形式）→ `type: "route_waypoint"` の LineString の座標（GeoReferencer 形式） |
+| 開始・終了 ID | `type: "route"` LineString の `startPoint` / `endPoint` → `startPointGPS` / `endPointGPS`（文字列の場合）→ ルート ID（`route_{X}_to_{Y}`） |
+| 名称・英語名 | `type: "route"` LineString の `name` / `englishName`（GeoReferencer の表示名 `{startPoint} ～ {endPoint}` は名称として扱わない） |
+
+- 開始・終了 ID が読めないルート、有効な座標（経度・緯度が数値）が無いルートは取り出しません。ルートが 1 本も無いファイルはエラーです
+- 開始・終了 ID（改行とスペースの違いは無視）が今のデータのルートと一致するルートだけを候補にします。開始と終了が逆のルートも候補とし、置き換えるときは中間点の並びを逆にします
+- 置き換えた中間点は `route_waypoint` として内部データに入り、統合 GeoJSON の出力時に `type: "route"` LineString へ集約されます（[7 章](#7-mapeditor-の出力処理仕様ファイル単位の振る舞い)）
+
+置き換えの操作や画面表示は、機能仕様書を参照してください。
+
 ---
 
 ## 7. MapEditor の出力処理仕様（ファイル単位の振る舞い）
@@ -685,18 +703,19 @@ GeoJSON 読み込み時、MapEditor はファイルレベルで次の処理を�
 
 - 入力 JSON 仕様: `dataspec-json-202604.md`
 - Firebase DB 仕様: `firebase-dbspec-202512.md`
-- 機能仕様: [funcspec-202611.md](funcspec-202611.md)
-- 利用者の手引: [UsersGuide-202611.md](UsersGuide-202611.md)
+- 機能仕様: [funcspec-202612.md](funcspec-202612.md)
+- 利用者の手引: [UsersGuide-202612.md](UsersGuide-202612.md)
 - 公開API・公開スキーマ（正本）: minoh-hiking `docs/publish-api-202608.md`
 - 公開ツール: MapPublisher `docs/funcspec-202611.md` / `docs/dataspec-202611.md`
-- 前バージョン: `dataspec-geojson-202608.md`
+- 前バージョン: `dataspec-geojson-202611.md`
 
 ---
 
 **作成日**: 2026 年 8 月 17 日
-**バージョン**: 2.12（登録地点 0 件のファイルを追加）
+**バージョン**: 2.13（比較用ルートの読み込みを追加）
 
 **変更履歴**:
+- v2.13 (2026-12-06): ルートの置き換えで読み込む比較用ルート（GeoJSON）の読み取り仕様を追加（[6.3 節](#63-比較用ルートgeojsonの読み込み)）。読み込み時、中間点が 1 つのルートも `route_waypoint` へ展開するよう変更（[6 章](#6-mapeditor-の読み込み処理仕様ファイル単位の振る舞い) 4.）。関連ドキュメントを 202612 版に更新。
 - v2.12 (2026-11-22): 通行禁止・通行困難地点ファイルに 0 件（`features` が空配列。全解除用）を追加（[5 章](#5-通行禁止通行困難地点ファイル仕様mapeditor-専用入出力)）。MapPublisher の文書の参照先を 202611 版に更新。
 - v2.11 (2026-11-21): 英語名 `englishName` を追加。ポイントGPS（Excel の英語名列から）・ルート・スポットに、値があるときのみ付与（ポイントGPS・スポットは `name` の直後）。ルート Feature に名称 `name` を付与するよう変更し、[8 章](#8-補足)の「ルートに `name` は付与されない」を改めた。読み込み時のルート名称・英語名の取り込み（[6 章](#6-mapeditor-の読み込み処理仕様ファイル単位の振る舞い) 7.）、ポイントGPS(Excel) の英語名列（列必須・値任意）、ルート・スポット(Excel) の形式（[6.2 節](#62-ルートスポットexcel-読み込み出力)）を追記。スポットの `category`（スポット区分）を表に追記。
 - v2.10 (2026-09-25): 通行禁止・通行困難地点の Feature に `reopenDate`（解除予定日・`YYYY-MM-DD`・任意）を追加し、出力順を `relatedRoute` の後・`updatedAt` の前とした。MapPublisher がそのまま公開する（公開API 契約 3.1）。
