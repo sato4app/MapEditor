@@ -410,8 +410,9 @@ export function setupGeoJsonLoad(map, geoJsonLayer, markerMap, spotMarkerMap, ar
                 // 2. ルート (type="route") -> route_X_to_Y パターンはポリライン表示（変換処理でマーカー作成）
                 //                           それ以外は全座標に菱形マーカー表示
                 else if (type === 'route' && f.geometry.type === 'LineString') {
+                    // LineString は中間点のみを持つ。中間点が1つのルートもあるため、0 件のときだけ飛ばす
                     const coords = f.geometry.coordinates;
-                    if (coords.length < 2) return;
+                    if (coords.length === 0) return;
 
                     const latLngs = coords.map(c => [c[1], c[0]]);
                     const routeId = props.id;
@@ -594,8 +595,9 @@ export function setupGeoJsonLoad(map, geoJsonLayer, markerMap, spotMarkerMap, ar
                 );
                 if (alreadyHasWaypoints) return;
 
+                // 中間点が1つのルートも展開する（2つ未満で飛ばすと、書き出し時にルートごと消えるため）
                 const coords = f.geometry.coordinates;
-                if (coords.length < 2) return;
+                if (coords.length === 0) return;
 
                 const wpStyle = DEFAULTS.FEATURE_STYLES['route_waypoint'];
 

@@ -617,7 +617,7 @@ GeoJSON 読み込み時、MapEditor はファイルレベルで次の処理を�
 1. **複数ファイルの一括選択**: 複数の `.geojson` ファイルを同時に選択でき、全ファイルの Feature を 1 つに統合します。
 2. **読み込み種別選択モーダル**: 全ファイルの合計件数（ポイント／ルート／スポット／エリア）を表示し、種別ごとに読み込み対象を選択できます。
 3. **同一 ID 重複の除外**: `type: "point"` および `type: "ポイントGPS"` について、既存データと同一 `id` を持つ Feature は新規追加分をスキップします。バッチ内の重複も除外されます。
-4. **`type: "route"` LineString の自動展開**: `id` が `route_{X}_to_{Y}` パターンに一致するルートは、内部編集用に `route_waypoint` Point Feature へ自動展開されます。各座標が順番に `waypoint_number` 1, 2, 3, … として登録されます。
+4. **`type: "route"` LineString の自動展開**: `id` が `route_{X}_to_{Y}` パターンに一致するルートは、内部編集用に `route_waypoint` Point Feature へ自動展開されます。各座標が順番に `waypoint_number` 1, 2, 3, … として登録されます。中間点が1つのルートも展開します（座標が無いルートは展開しません）。
 5. **編集対象としての登録**: `route_waypoint` Point は `route_id` ごとにグループ化し `waypoint_number` 順に並べて編集対象として登録します。
 6. **closure の除外**: `type: "closure"` の Point Feature は取り込みません（登録地点パネルの専用読み込みで扱います）。
 7. **ルートの名称・英語名の取り込み**: `type: "route"` LineString の `name` / `englishName` を、そのルートの名称・英語名として取り込みます。GeoReferencer が付ける表示名（`{startPoint} ～ {endPoint}`、[3.2.2 節](#322-ルートtype-route)）は名称として扱いません。既に値がある項目は上書きしません（先に読み込んだ値・画面で編集した値を優先）。
