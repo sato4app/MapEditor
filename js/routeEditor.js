@@ -491,14 +491,42 @@ export function initRouteEditor(map) {
     popupMap = map;
 }
 
+// ルート線・中間点のクリック位置が、ポイントの円の縁からこの距離（px）以内なら、
+// ルートではなくポイントのポップアップを開く
+const POINT_POPUP_TOLERANCE_PX = 4;
+
+// クリック位置の付近にあるポイント（ポイントGPS・ポイントの円形マーカー）のうち、最も近いものを返す。なければ null。
+// ルート線は開始・終了ポイントの上を通り、ポイントより後に描くため円に重なってクリックを受け取ってしまう。
+// 円形マーカー（L.circleMarker）はポイントGPS・ポイントだけで使っている
+function findPointMarkerNear(latlng) {
+    const clickPx = popupMap.latLngToLayerPoint(latlng);
+    let nearest = null;
+    let minDist = Infinity;
+    popupMap.eachLayer(layer => {
+        if (!(layer instanceof L.CircleMarker) || !layer.getPopup()) return;
+        const dist = clickPx.distanceTo(popupMap.latLngToLayerPoint(layer.getLatLng()));
+        if (dist <= layer.getRadius() + POINT_POPUP_TOLERANCE_PX && dist < minDist) {
+            minDist = dist;
+            nearest = layer;
+        }
+    });
+    return nearest;
+}
+
 // ルートのポップアップ（ルートID・名称・英語名のうち値のあるもの）を開く。
 // 内容は開くたびに作るため、名称・英語名を変更すると次に開いたときに反映される。
+// 付近にポイントがあるときは、ルートではなくそのポイントのポップアップを開く。
 // 地図クリックで中間点・スポット・エリアの頂点・登録地点を追加している間（各モードが地図に click を
 // 登録している間）と、中間点の削除中は開かない。追加中はクリックを地図へ通す（止めると線の上で追加できなくなるため）
 function openRoutePopup(e, routeId) {
     if (!popupMap || popupMap.listens('click') || state.isDeleteMode) return;
     // 地図の click（開いたポップアップを閉じる処理）へ伝えない。bindPopup の既定動作と同じ
     L.DomEvent.stop(e);
+    const pointMarker = findPointMarkerNear(e.latlng);
+    if (pointMarker) {
+        pointMarker.openPopup();
+        return;
+    }
     const names = getRouteNames(routeId);
     L.popup()
         .setLatLng(e.latlng)
