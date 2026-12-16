@@ -1,6 +1,6 @@
 // ファイル入出力機能
 
-import { DEFAULTS, MODES, NON_CLOSURE_TYPES, CLOSURE_DEFAULT_KIND } from './constants.js';
+import { DEFAULTS, MODES, NON_CLOSURE_TYPES, CLOSURE_DEFAULT_KIND, FACILITY_DEFAULT_KIND } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats, getDateString, getDateTimeIso } from './stats.js';
 import { extractPointsAndRoutes, updateDropdowns, initAllRouteLines, bindRoutePopup, parseRouteId, normalizeId, isSameId, importRouteNames, getRouteNames, setRouteName, refreshRouteNameFields, state as routeEditorState } from './routeEditor.js';
@@ -9,6 +9,7 @@ import { extractSpots, updateSpotDropdown, highlightSpot, allSpots, isExtractDup
 import { popupHtml, escapeHtml } from './popup.js';
 import { extractAreas, updateAreaDropdown, highlightArea, allAreas, bindAreaLabel } from './areaEditor.js';
 import * as ClosureEditor from './closureEditor.js';
+import * as FacilityEditor from './facilityEditor.js';
 
 // ファイル入出力の状態管理
 let loadedDataInternal = null;
@@ -1253,11 +1254,11 @@ function buildClosureExportFeature(feature) {
     };
 }
 
-// 0件（全解除用）で出力してよいか確認する。
+// 0件（全解除用）で出力してよいか確認する（登録地点・使用禁止施設で共通。dialogId で確認ダイアログを指定）。
 // confirm() は使わない。閉じるまでに5秒を超えるとユーザー操作とみなされず、保存先のダイアログを開けないため。
 // ダイアログ内のボタンを押した直後に保存処理へ進めば、読むのに時間がかかっても開ける
-function confirmEmptyClosureExport() {
-    const dialog = document.getElementById('closureEmptyExportDialog');
+function confirmEmptyExport(dialogId) {
+    const dialog = document.getElementById(dialogId);
     dialog.returnValue = ''; // Esc で閉じたときに前回の選択が残らないように
 
     return new Promise(resolve => {
@@ -1271,7 +1272,7 @@ function confirmEmptyClosureExport() {
 export function setupClosureFileExport() {
     document.getElementById('exportClosureBtn').addEventListener('click', async function () {
         const counts = ClosureEditor.getClosureCounts();
-        if (counts.total === 0 && !(await confirmEmptyClosureExport())) return;
+        if (counts.total === 0 && !(await confirmEmptyExport('closureEmptyExportDialog'))) return;
 
         // 公開用のversionは本アプリでは編集しないが、読み込んだ値があれば引き継いで出力する
         const exportData = {
@@ -1288,6 +1289,158 @@ export function setupClosureFileExport() {
         const saved = await saveBlobAsFile(blob, filename);
         if (saved) {
             showMessage(counts.total === 0 ? '全解除用のファイル（0件）を出力しました' : '登録地点を出力しました', 'success');
+        }
+    });
+}
+
+// ========================================
+// 使用禁止施設（facility）の専用ファイル入出力
+// 統合GeoJSON・登録地点（closure）とは別のファイルとして読み書きする
+// ========================================
+
+// 取り込み対象のFeatureか判定する。
+// 登録地点（closure）の公開ファイルと取り違えないよう、type が "facility" の Point だけを取り込む
+function isImportableFacility(feature) {
+    if (!feature || !feature.geometry || feature.geometry.type !== 'Point') return false;
+    if (!Array.isArray(feature.geometry.coordinates)) return false;
+
+    return !!(feature.properties && feature.properties.type === 'facility');
+}
+
+// facilityフィーチャーのプロパティを正規化（読み込み時）
+// idが無ければ採番し、不正なkindは既定の区分（使用禁止）に寄せる
+function normalizeImportedFacility(feature, existingIds) {
+    const props = feature.properties;
+
+    if (!props.id) {
+        props.id = FacilityEditor.nextFacilityId(existingIds);
+    }
+    if (props.kind !== 'prohibited' && props.kind !== 'other') {
+        props.kind = FACILITY_DEFAULT_KIND;
+    }
+
+    return feature;
+}
+
+// 使用禁止施設のファイル読み込み（複数ファイルをまとめて読み込み可）
+export function setupFacilityFileLoad() {
+    document.getElementById('facilityFileInput').addEventListener('change', async function (e) {
+        const files = Array.from(e.target.files);
+        if (files.length === 0) return;
+
+        let addedCount = 0;
+        let skippedCount = 0;
+
+        try {
+            // 既存のfacility IDを収集（ID重複の検出・新規採番に使用）
+            const existingIds = FacilityEditor.getExistingFacilityIds();
+
+            for (const file of files) {
+                let json;
+                try {
+                    json = JSON.parse(await file.text());
+                } catch (parseError) {
+                    showMessage(`読み込みエラー (${file.name}): ${parseError.message}`, 'error');
+                    continue;
+                }
+
+                if (!json.features || !Array.isArray(json.features)) {
+                    showMessage(`読み込みエラー (${file.name}): 有効なGeoJSONフォーマットではありません`, 'error');
+                    continue;
+                }
+
+                // 公開用のversionは編集対象外だが、出力時に引き継げるよう保持する
+                if (typeof json.version === 'string' && json.version.trim()) {
+                    FacilityEditor.state.loadedVersion = json.version.trim();
+                }
+
+                json.features.forEach(f => {
+                    if (!isImportableFacility(f)) return;
+
+                    // 既存IDと重複する施設はスキップ（IDは全施設で一意）
+                    if (f.properties.id && existingIds.has(f.properties.id)) {
+                        skippedCount++;
+                        return;
+                    }
+
+                    normalizeImportedFacility(f, existingIds);
+                    existingIds.add(f.properties.id);
+
+                    FacilityEditor.addLoadedFacility(f);
+                    addedCount++;
+                });
+            }
+
+            FacilityEditor.updateFacilityDropdown();
+
+            if (addedCount > 0) {
+                loadedFileCount++;
+                updateFileCount();
+                const msg = skippedCount > 0
+                    ? `${addedCount}件の使用禁止施設を読み込みました（${skippedCount}件のID重複をスキップ）`
+                    : `${addedCount}件の使用禁止施設を読み込みました`;
+                showMessage(msg, 'success');
+            } else if (skippedCount > 0) {
+                showMessage(`${skippedCount}件すべてがID重複のためスキップされました`, 'warning');
+            } else {
+                showMessage('使用禁止施設のデータが見つかりませんでした', 'warning');
+            }
+        } catch (error) {
+            console.error('Facility load error:', error);
+            showMessage(`読み込みエラー: ${error.message}`, 'error');
+        } finally {
+            this.value = '';
+        }
+    });
+}
+
+// facilityフィーチャーをプロパティ順に整形（出力時）
+// 出力順: type → id → name → kind →（note）→（reopenDate）→ updatedAt
+function buildFacilityExportFeature(feature) {
+    const p = feature.properties || {};
+    const props = {
+        type: 'facility',
+        id: p.id || '',
+        name: p.name || '',
+        kind: (p.kind === 'other') ? 'other' : FACILITY_DEFAULT_KIND
+    };
+    if (p.note) props.note = p.note;
+    if (p.reopenDate) props.reopenDate = p.reopenDate;
+    props.updatedAt = p.updatedAt || '';
+
+    // 座標（経度・緯度・標高）を小数点以下5桁に丸める
+    return {
+        type: 'Feature',
+        properties: props,
+        geometry: {
+            type: 'Point',
+            coordinates: roundCoord(feature.geometry.coordinates)
+        }
+    };
+}
+
+// 使用禁止施設のファイル出力（0件は全解除用として、確認のうえで出力する）
+// 出力ファイル名: Facility-yyyymmdd_Px_Oy.geojson（P=使用禁止件数 / O=その他件数）
+export function setupFacilityFileExport() {
+    document.getElementById('exportFacilityBtn').addEventListener('click', async function () {
+        const counts = FacilityEditor.getFacilityCounts();
+        if (counts.total === 0 && !(await confirmEmptyExport('facilityEmptyExportDialog'))) return;
+
+        // 公開用のversionは本アプリでは編集しないが、読み込んだ値があれば引き継いで出力する
+        const exportData = {
+            type: 'FeatureCollection',
+            ...(FacilityEditor.state.loadedVersion ? { version: FacilityEditor.state.loadedVersion } : {}),
+            updatedAt: getDateTimeIso(),
+            features: FacilityEditor.getFacilityFeatures().map(buildFacilityExportFeature)
+        };
+
+        const dataStr = JSON.stringify(exportData, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const filename = `Facility-${getDateString()}_P${counts.prohibited}_O${counts.other}.geojson`;
+
+        const saved = await saveBlobAsFile(blob, filename);
+        if (saved) {
+            showMessage(counts.total === 0 ? '全解除用のファイル（0件）を出力しました' : '使用禁止施設を出力しました', 'success');
         }
     });
 }

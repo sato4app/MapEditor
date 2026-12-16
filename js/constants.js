@@ -100,6 +100,7 @@ export const MODES = {
     ROUTE: 'route',
     SPOT: 'spot',
     CLOSURE: 'closure',
+    FACILITY: 'facility',
     AREA: 'area'
 };
 
@@ -133,11 +134,42 @@ export const CLOSURE_KIND_LABELS = {
     difficult: '通行困難'
 };
 
-// 統合GeoJSONで使われるclosure以外のtype。
-// 統合GeoJSONを誤って「登録地点のファイル読み込み」で選んでも取り込まないための除外リスト。
+// 統合GeoJSONで使われるclosure以外のtype（と使用禁止施設のtype）。
+// 統合GeoJSON・使用禁止施設のファイルを誤って「登録地点のファイル読み込み」で選んでも取り込まないための除外リスト。
 export const NON_CLOSURE_TYPES = [
-    'ポイントGPS', 'point', 'route', 'route_waypoint', 'spot', 'スポット', 'area'
+    'ポイントGPS', 'point', 'route', 'route_waypoint', 'spot', 'スポット', 'area', 'facility'
 ];
+
+// ===== 使用禁止施設（facility）の表示 =====
+
+// 区分（kind）ごとのマーカースタイル。施設はスポット（青の正方形）に重ねて置くことが多いため、
+// 通行止め（円）・通行困難（ひし形）と見分けられるよう角の丸い正方形で描く。
+// prohibited: 使用禁止（赤の正方形に白の「×」）/ other: その他（橙の正方形に白の「!」）
+export const FACILITY_STYLES = {
+    prohibited: { color: '#DC2626', glyph: 'cross', size: 20 },
+    other: { color: '#EA580C', glyph: 'exclamation', size: 20 }
+};
+
+// 新規登録時の既定の区分。読み込んだデータの区分が不正な場合もこの値へ寄せる
+export const FACILITY_DEFAULT_KIND = 'prohibited';
+
+// 区分（kind）の表示ラベル
+export const FACILITY_KIND_LABELS = {
+    prohibited: '使用禁止',
+    other: 'その他'
+};
+
+// マーカーアイコンの当たり領域（px）。登録地点（closure）と同じ大きさにする
+export const FACILITY_ICON_BOX = 36;
+
+// 選択中マーカーのハイライト色（アクア）
+export const FACILITY_HIGHLIGHT_COLOR = '#00ffff';
+
+// 使用禁止施設の「追加・移動」で一覧に出す、近いスポットの数
+export const FACILITY_NEAREST_SPOT_COUNT = 5;
+
+// 近いスポットの一覧の候補を地図上で囲む円の色（既存の表示に無い紫）
+export const FACILITY_SPOT_CANDIDATE_COLOR = '#9333EA';
 
 // スポット区分のリスト
 export const SPOT_CATEGORIES = [

@@ -37,6 +37,10 @@
                 <input type="radio" name="mode" value="closure">
                 <span>通行禁止・通行困難地点の登録</span>
             </label>
+            <label>
+                <input type="radio" name="mode" value="facility">
+                <span>使用禁止施設の登録</span>
+            </label>
         </div>
 
         <div id="fileIoContainer">
@@ -282,6 +286,72 @@
             </div>
         </div>
 
+        <!-- 使用禁止施設の登録パネル。レイアウトは登録地点パネル（closure-*）のクラスを使う -->
+        <div class="closure-panel" id="facilityPanel" style="display: none;">
+            <div class="closure-title">登録施設</div>
+
+            <div class="closure-io-controls">
+                <label for="facilityFileInput" class="file-input-label" id="loadFacilityBtn">ファイル読み込み</label>
+                <input type="file" id="facilityFileInput" accept=".geojson,.json" multiple style="display: none;" />
+                <button id="exportFacilityBtn">ファイル出力</button>
+            </div>
+
+            <div class="closure-count">
+                <span class="closure-label">登録施設数</span>
+                <input type="text" class="closure-count-input" id="facilityCountDisplay" readonly value="0">
+                <span class="closure-breakdown" id="facilityBreakdown">使用禁止 0 / その他 0</span>
+            </div>
+
+            <div class="closure-selector">
+                <span class="closure-label">登録施設</span>
+                <select class="closure-dropdown" id="facilitySelect">
+                    <option value="">選択してください</option>
+                </select>
+            </div>
+
+            <div class="closure-name">
+                <span class="closure-label">選択施設</span>
+                <input type="text" class="closure-name-input" id="selectedFacilityName">
+            </div>
+
+            <div class="closure-name">
+                <span class="closure-label">備考</span>
+                <input type="text" class="closure-name-input" id="facilityNote">
+            </div>
+
+            <div class="closure-radio-row">
+                <span class="closure-label">区分</span>
+                <div class="closure-radio-group">
+                    <div class="closure-radio-line">
+                        <label class="closure-radio-label">
+                            <input type="radio" name="facilityKind" value="prohibited">
+                            <span>使用禁止</span>
+                        </label>
+                        <label class="closure-radio-label">
+                            <input type="radio" name="facilityKind" value="other">
+                            <span>その他</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="closure-name">
+                <span class="closure-label">解除予定</span>
+                <input type="date" class="closure-name-input" id="facilityReopenDate"
+                    title="日付が決まっていない場合は空欄にし、見込み（「10月下旬」など）は備考に書く">
+                <button class="closure-btn" id="clearFacilityReopenDateBtn">未定</button>
+            </div>
+
+            <div class="closure-buttons">
+                <button class="closure-btn" id="addMoveFacilityBtn"
+                    title="地図をクリックすると近いスポットを一覧にし、選んだスポットの位置に施設を追加する。施設はドラッグで移動できる">追加・移動</button>
+                <button class="closure-btn" id="deleteFacilityBtn">削除</button>
+            </div>
+
+            <!-- 追加・移動中に出す、近いスポットの一覧（クリック・ドラッグした位置に近い順） -->
+            <div class="facility-spot-candidates" id="facilitySpotCandidates" style="display: none;"></div>
+        </div>
+
         <div class="area-panel" id="areaPanel" style="display: none;">
             <div class="area-title">エリアの位置編集</div>
 
@@ -371,6 +441,27 @@
             </p>
             <p class="modal-text">
                 保存時にファイル名の先頭「Closure-」は変えないでください（MapPublisher で読み込めなくなります）。
+            </p>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-danger" value="export">0件で出力</button>
+                <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 使用禁止施設0件（全解除用）の出力確認。初期フォーカスはキャンセルに置く -->
+    <dialog id="facilityEmptyExportDialog" class="modal-box modal-dialog" aria-labelledby="facilityEmptyExportTitle">
+        <form method="dialog">
+            <div class="modal-title" id="facilityEmptyExportTitle">登録施設が0件です</div>
+            <p class="modal-text">
+                全解除用のファイルを出力します。<br>
+                公開すると、<strong>公開中の使用禁止施設がすべて消えます。</strong>
+            </p>
+            <p class="modal-text">
+                一部だけを解除する場合はキャンセルし、前回のファイルを読み込んでから、解除する施設を削除してください。
+            </p>
+            <p class="modal-text">
+                保存時にファイル名の先頭「Facility-」は変えないでください。
             </p>
             <div class="modal-actions">
                 <button class="modal-btn modal-btn-danger" value="export">0件で出力</button>

@@ -4,12 +4,13 @@ import { MODES } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
-import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupClosureFileLoad, setupClosureFileExport } from './fileIO.js';
+import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupClosureFileLoad, setupClosureFileExport, setupFacilityFileLoad, setupFacilityFileExport } from './fileIO.js';
 import * as RouteEditor from './routeEditor.js';
 import * as RouteCompare from './routeCompare.js';
 import * as SpotEditor from './spotEditor.js';
 import * as AreaEditor from './areaEditor.js';
 import * as ClosureEditor from './closureEditor.js';
+import * as FacilityEditor from './facilityEditor.js';
 import { escapeHtml } from './popup.js';
 
 // 地図とレイヤーの初期化
@@ -27,6 +28,9 @@ RouteCompare.initRouteCompare({ map, markerMap, geoJsonLayer, getLoadedData });
 // 登録地点（通行止め・通行困難地点）の初期化
 ClosureEditor.initClosureEditor(map, geoJsonLayer);
 
+// 使用禁止施設の初期化（パネルのイベントもここで設定する）
+FacilityEditor.initFacilityEditor({ map, layer: geoJsonLayer, spotMarkerMap, getLoadedData });
+
 // ファイル入出力の設定
 setupFileInput(map, geoJsonLayer, markerMap, spotMarkerMap);
 setupFileExport();
@@ -35,6 +39,8 @@ setupRouteSpotExcelLoad();
 setupRouteSpotExcelExport();
 setupClosureFileLoad();
 setupClosureFileExport();
+setupFacilityFileLoad();
+setupFacilityFileExport();
 
 // モード切り替え処理
 document.querySelectorAll('input[name="mode"]').forEach(radio => {
@@ -92,11 +98,20 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
             ClosureEditor.clearClosureInputs();
         }
 
+        // 使用禁止施設モードから離れる場合、使用禁止施設関連の状態をリセット
+        if (this.value !== MODES.FACILITY) {
+            FacilityEditor.leaveFacilityMode();
+        }
+
+        // 施設マーカーはスポットに重ねて置くことが多いため、スポットの位置編集モードの間だけスポットの下に回す
+        FacilityEditor.setFacilityMarkersAboveSpots(this.value !== MODES.SPOT);
+
         // パネルの表示切り替え
         const fileIoContainer = document.getElementById('fileIoContainer');
         const routePanel = document.getElementById('routePanel');
         const spotPanel = document.getElementById('spotPanel');
         const closurePanel = document.getElementById('closurePanel');
+        const facilityPanel = document.getElementById('facilityPanel');
         const areaPanel = document.getElementById('areaPanel');
 
         // 一旦すべて非表示にし、選択モードのパネルのみ表示する
@@ -104,6 +119,7 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
         routePanel.style.display = 'none';
         spotPanel.style.display = 'none';
         if (closurePanel) closurePanel.style.display = 'none';
+        if (facilityPanel) facilityPanel.style.display = 'none';
         if (areaPanel) areaPanel.style.display = 'none';
 
         if (this.value === MODES.GEOJSON) {
@@ -114,6 +130,8 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
             spotPanel.style.display = 'block';
         } else if (this.value === MODES.CLOSURE) {
             if (closurePanel) closurePanel.style.display = 'block';
+        } else if (this.value === MODES.FACILITY) {
+            if (facilityPanel) facilityPanel.style.display = 'block';
         } else if (this.value === MODES.AREA) {
             if (areaPanel) areaPanel.style.display = 'block';
         }
