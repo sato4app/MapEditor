@@ -1,17 +1,20 @@
 // 使用禁止施設（facility）の登録機能
-// 通行止め・通行困難地点（closureEditor.js）と同じ使い方で、施設を地点（Point）として登録する。
 // 統合GeoJSON（ポイント・ルート・スポット・エリア）とは別に、本モジュール内で
-// facilityのFeatureを保持し、専用ファイルとして入出力する（fileIO.js）。
+// facilityのFeatureを保持し、通行止め・通行困難地点（closureEditor.js）と同じ1つのファイルで入出力する（fileIO.js）。
 //
-// 「追加・移動」中に近いスポットを一覧にし、選んだスポットに名称・位置を合わせ、備考に「id=<スポットID>」を書く。
+// 通行止め地点は位置そのものが情報だが、使用禁止施設はスポットが基点。
+// 施設はスポットID（spotId）でスポットを参照し、名称・位置はスポットに合わせる（どちらも直接は編集しない）。
 // - 地図をクリック: クリックした位置に近いスポットを一覧にし、選んだスポットの位置に施設を追加する
-//   （「スポットを選ばずにこの位置に追加」でクリックした位置にも追加できる）
 // - 施設をドラッグして放す: 放した位置に近いスポットを一覧にし、選ぶとその施設をスポットに合わせる
-// スポットを読み込んでいないときは一覧を出さず、クリックした位置にそのまま追加する。
+//   （キャンセル・一覧を閉じたときは元の位置に戻す）
+// - スポットとの照合（syncFacilitiesToSpots）: スポットの位置から1m以上ずれていれば施設をスポットの位置へ動かし、
+//   名称もスポットに合わせる。ファイルの読み込み・スポットの移動・出力のときに行う
+// スポットを読み込んでいないときは「追加・移動」を始めない（スポットの無い施設は登録しない）。
 
 import {
     MODES, FACILITY_STYLES, FACILITY_ICON_BOX, FACILITY_HIGHLIGHT_COLOR, FACILITY_KIND_LABELS,
-    FACILITY_DEFAULT_KIND, FACILITY_NEAREST_SPOT_COUNT, FACILITY_SPOT_CANDIDATE_COLOR
+    FACILITY_DEFAULT_KIND, FACILITY_NEAREST_SPOT_COUNT, FACILITY_SPOT_CANDIDATE_COLOR,
+    FACILITY_SPOT_SYNC_TOLERANCE_M
 } from './constants.js';
 import { showMessage } from './message.js';
 import { escapeHtml } from './popup.js';
@@ -38,16 +41,15 @@ export const state = {
     isAddMoveMode: false,
     mapClickHandler: null,
     spotClickHandler: null,  // 追加・移動中のスポットマーカーのクリック
-    markersAboveSpots: true, // 施設マーカーをスポットより上に出すか
-    loadedVersion: ''        // 読み込んだファイルのversion（出力時に引き継ぐ）
+    markersAboveSpots: true  // 施設マーカーをスポットより上に出すか
 };
 
 // 近いスポットの一覧（追加・移動中に表示する）の状態
 const spotPick = {
     active: false,           // 一覧を表示中
     target: null,            // スポットに合わせる施設のFeature（null: 選んだスポットの位置に新しく追加する）
-    origin: null,            // 近さを測った位置（クリックした位置・ドラッグして放した位置）
-    candidates: [],          // 近い順のスポット { name, id, latlng, distance }
+    revertCoords: null,      // target をドラッグする前の座標（スポットを選ばずに一覧を閉じたら戻す）
+    candidates: [],          // 近い順のスポット { name, id, latlng, coordinates, distance }
     circles: [],             // 候補を地図上で囲む円（candidates と同じ順）
     layer: null              // 候補の円・クリックした位置を載せるレイヤー
 };
@@ -304,9 +306,9 @@ function setKindRadios(value) {
     });
 }
 
-// 入力欄（名称・備考・解除予定・区分）をクリア
+// 入力欄（名称・スポットID・備考・解除予定・区分）をクリア
 function clearFacilityInputs() {
-    ['selectedFacilityName', 'facilityNote', 'facilityReopenDate'].forEach(id => {
+    ['selectedFacilityName', 'facilitySpotId', 'facilityNote', 'facilityReopenDate'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -348,6 +350,7 @@ function highlightFacility(facilityIndex) {
     // 区分は使用禁止・その他のいずれかが選択される
     const props = facility.feature.properties || {};
     document.getElementById('selectedFacilityName').value = facility.name;
+    document.getElementById('facilitySpotId').value = props.spotId || '';
     document.getElementById('facilityNote').value = props.note || '';
     document.getElementById('facilityReopenDate').value = props.reopenDate || '';
     setKindRadios(props.kind === 'other' ? 'other' : FACILITY_DEFAULT_KIND);
@@ -391,8 +394,8 @@ export function leaveFacilityMode() {
 
 // ===== 施設の追加・移動・削除 =====
 
-// 施設の標高を国土地理院APIから取得し、座標の3番目の要素として付与する
-async function applyElevation(feature) {
+// 施設の標高を国土地理院APIから取得し、座標の3番目の要素として付与する（quiet: 結果のメッセージを出さない）
+async function applyElevation(feature, { quiet = false } = {}) {
     if (!feature || !feature.geometry || !Array.isArray(feature.geometry.coordinates)) return;
 
     const [lng, lat] = feature.geometry.coordinates;
@@ -401,42 +404,61 @@ async function applyElevation(feature) {
     // 取得中に削除された施設には付与しない
     if (!state.features.includes(feature)) return;
 
+    // 取得中に位置が変わった（別のスポットに合わせた・元の位置に戻した）ときは、取得した標高を使わない
+    const coords = feature.geometry.coordinates;
+    if (coords[0] !== lng || coords[1] !== lat) return;
+
     if (elevation != null) {
-        // 取得中に位置が変わっている可能性があるため、最新の経度・緯度に標高を付与
-        const coords = feature.geometry.coordinates;
-        feature.geometry.coordinates = [coords[0], coords[1], elevation];
+        feature.geometry.coordinates = [lng, lat, elevation];
         touchUpdatedAt(feature);
         updateFacilityPopup(feature);
-        showMessage(`標高を取得しました（${elevation}m）`, 'success');
-    } else {
+        if (!quiet) showMessage(`標高を取得しました（${elevation}m）`, 'success');
+    } else if (!quiet) {
         showMessage('標高の取得に失敗しました', 'warning');
     }
 }
 
-// 新規施設の名称（施設{連番}。既存の名称と重ならない番号を使う）
-function nextFacilityName() {
-    let number = 1;
-    while (state.facilities.some(facility => facility.name === `施設${number}`)) number++;
-    return `施設${number}`;
+// スポットの座標（標高があれば標高も）を、施設の座標として新しい配列で返す
+function spotCoordinates(spot) {
+    const [lng, lat, ele] = spot.coordinates;
+    return Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat];
 }
 
-// 新しい施設を追加して選択する。name・note を渡すとその値で作る（近いスポットの一覧から追加するとき）
-async function addFacilityAt(latlng, { name, note } = {}) {
-    const properties = {
-        type: 'facility',
-        id: nextFacilityId(getExistingFacilityIds()),
-        name: name || nextFacilityName(),
-        kind: FACILITY_DEFAULT_KIND
-    };
-    if (note) properties.note = note;
-    properties.updatedAt = getDateIso();
+// 施設をスポットの位置に置く（座標とマーカー）。スポットに標高が無ければ true（標高を取り直す）を返す
+function placeFacilityAtSpot(feature, spot) {
+    feature.geometry.coordinates = spotCoordinates(spot);
 
+    const marker = state.markerMap.get(feature);
+    if (marker) marker.setLatLng(spot.latlng);
+
+    return feature.geometry.coordinates.length < 3;
+}
+
+// 施設を指定の座標へ戻す（ドラッグして放したあと、スポットを選ばなかったとき）
+function restoreFacilityPosition(feature, coords) {
+    if (!state.features.includes(feature) || !Array.isArray(coords)) return;
+
+    feature.geometry.coordinates = coords.slice();
+
+    const marker = state.markerMap.get(feature);
+    if (marker) marker.setLatLng([coords[1], coords[0]]);
+}
+
+// 選んだスポットの位置に新しい施設を追加して選択する（名称・スポットIDはスポットのもの）
+async function addFacilityAtSpot(spot) {
     const newFeature = {
         type: 'Feature',
-        properties,
+        properties: {
+            type: 'facility',
+            id: nextFacilityId(getExistingFacilityIds()),
+            name: spot.name || spot.id,
+            spotId: spot.id,
+            kind: FACILITY_DEFAULT_KIND,
+            updatedAt: getDateIso()
+        },
         geometry: {
             type: 'Point',
-            coordinates: [latlng.lng, latlng.lat]
+            coordinates: spotCoordinates(spot)
         }
     };
 
@@ -445,8 +467,8 @@ async function addFacilityAt(latlng, { name, note } = {}) {
     updateFacilityDropdown();
     selectFacilityFeature(newFeature);
 
-    // 標高を取得して座標に付与（非同期。上の同期処理が完了してから実行される）
-    await applyElevation(newFeature);
+    // スポットに標高が無ければ国土地理院APIから取得して付与（非同期。上の同期処理が完了してから実行される）
+    if (newFeature.geometry.coordinates.length < 3) await applyElevation(newFeature);
 }
 
 // マーカーをドラッグ可能にする
@@ -465,27 +487,37 @@ function makeFacilityDraggable(marker, feature) {
     if (marker._facilityDragBound) return;
     marker._facilityDragBound = true;
 
+    marker.on('dragstart', function () {
+        // 別の施設・追加の一覧が開いていれば閉じる（ドラッグしただけの施設は元の位置に戻る）
+        if (spotPick.active && spotPick.target !== feature) closeSpotList();
+
+        // ドラッグ前の位置（スポットを選ばずに一覧を閉じたら戻す）。
+        // 一覧を開いたまま同じ施設を続けて動かしたときは、最初に動かす前の位置を保つ
+        marker._facilityOrigin = (spotPick.active && spotPick.target === feature)
+            ? spotPick.revertCoords
+            : feature.geometry.coordinates.slice();
+    });
+
     marker.on('drag', function () {
         const newLatLng = marker.getLatLng();
         feature.geometry.coordinates = [newLatLng.lng, newLatLng.lat];
     });
 
-    marker.on('dragend', async function () {
+    marker.on('dragend', function () {
         const newLatLng = marker.getLatLng();
         feature.geometry.coordinates = [newLatLng.lng, newLatLng.lat];
-        touchUpdatedAt(feature);
-        showMessage('施設の位置を更新しました', 'success');
 
-        // 動かした施設を選択し、放した位置に近いスポットを一覧にする（選ぶとその施設をスポットに合わせる）
+        // 動かした施設を選択し、放した位置に近いスポットを一覧にする（選ぶとその施設をスポットに合わせる）。
+        // 施設はスポットの位置にしか置かないため、スポットが無ければ元の位置に戻す
         selectFacilityFeature(feature);
-        showSpotCandidates(newLatLng, feature);
-
-        // 移動後の位置で標高を再取得して付与
-        await applyElevation(feature);
+        if (!showSpotCandidates(newLatLng, feature, marker._facilityOrigin)) {
+            restoreFacilityPosition(feature, marker._facilityOrigin);
+            showMessage('スポットが見つからないため、施設を元の位置に戻しました', 'warning');
+        }
     });
 }
 
-// 追加・移動モードを開始（全ての施設をドラッグ可能にし、地図クリックで近いスポットの一覧または追加）
+// 追加・移動モードを開始（全ての施設をドラッグ可能にし、地図クリックで近いスポットの一覧を出す）
 function enterAddMoveFacilityMode() {
     state.isAddMoveMode = true;
     document.getElementById('addMoveFacilityBtn').classList.add('active');
@@ -493,13 +525,12 @@ function enterAddMoveFacilityMode() {
     state.markerMap.forEach((marker, feature) => makeFacilityDraggable(marker, feature));
     state.map.getContainer().style.cursor = 'crosshair';
 
-    // 地図クリック: スポットがあれば近いスポットを一覧にする（選ぶと追加）。無ければクリックした位置にそのまま追加する
+    // 地図クリック: クリックした位置に近いスポットを一覧にする（選ぶとスポットの位置に追加する）
     const handler = function (e) {
         if (!state.isAddMoveMode) return;
-        if (showSpotCandidates(e.latlng, null)) return;
-
-        addFacilityAt(e.latlng);
-        showMessage('施設を追加しました', 'success');
+        if (!showSpotCandidates(e.latlng, null)) {
+            showMessage('スポットが見つかりません。統合GeoJSON（スポット）を読み込んでください', 'warning');
+        }
     };
 
     state.mapClickHandler = handler;
@@ -515,7 +546,7 @@ function enterAddMoveFacilityMode() {
     }
 }
 
-// 追加・移動モードを解除（近いスポットの一覧も閉じる）
+// 追加・移動モードを解除（近いスポットの一覧も閉じる。ドラッグしただけの施設は元の位置に戻る）
 function exitAddMoveFacilityMode() {
     if (!state.isAddMoveMode) return;
 
@@ -572,14 +603,22 @@ function deleteSelectedFacility() {
     clearFacilityInputs();
 }
 
-// ===== 近いスポットの一覧（追加・移動中） =====
+// ===== スポットの参照 =====
 
 // 文字列以外（数値のID等）も文字列にしてから空白を整える（改行はスペースにする）
 function toSpotText(value) {
     return (value === undefined || value === null) ? '' : normalizeId(String(value));
 }
 
-// 統合GeoJSONのスポット一覧 { name, id, latlng }。IDが無いスポットは名称をIDとして使う
+// 読み込んだ施設のスポットIDを、スポットのIDと比べられる形に整える（fileIO.jsから呼ぶ）。空なら項目ごと除く
+export function normalizeFacilitySpotId(props) {
+    const spotId = toSpotText(props.spotId);
+    if (spotId) props.spotId = spotId;
+    else delete props.spotId;
+}
+
+// 統合GeoJSONのスポット一覧 { name, id, latlng, coordinates }。
+// スポットIDは読み込み時・追加時に spot + 3桁 で振る（spotEditor.js）。念のため、IDが無ければ名称をIDとして使う
 function getSpotEntries() {
     const data = state.getLoadedData && state.getLoadedData();
     if (!data || !Array.isArray(data.features)) return [];
@@ -591,10 +630,102 @@ function getSpotEntries() {
             const name = toSpotText(f.properties.name);
             const id = toSpotText(f.properties.id) || name;
             const [lng, lat] = f.geometry.coordinates;
-            return { name, id, latlng: L.latLng(lat, lng) };
+            return { name, id, latlng: L.latLng(lat, lng), coordinates: f.geometry.coordinates };
         })
         .filter(spot => spot.id);
 }
+
+// ===== スポットとの照合（位置・名称をスポットに合わせる） =====
+
+// スポットIDのスポットを探す。同じIDのスポットが複数あれば、施設に最も近いものを使う
+function findFacilitySpot(feature, spots) {
+    const spotId = feature.properties && feature.properties.spotId;
+    if (!spotId) return null;
+
+    const matched = spots.filter(spot => spot.id === spotId);
+    if (matched.length <= 1) return matched[0] || null;
+
+    const [lng, lat] = feature.geometry.coordinates;
+    const here = L.latLng(lat, lng);
+    return matched.reduce((best, spot) =>
+        (here.distanceTo(spot.latlng) < here.distanceTo(best.latlng)) ? spot : best);
+}
+
+// 施設をスポットIDのスポットに照合し、位置（1m以上のずれ）と名称をスポットに合わせる。
+// ファイルの読み込み・スポットの移動・出力のときに呼ぶ（fileIO.js・app.js）。
+// 戻り値: { checked: スポットを読み込んでいて照合したか,
+//          moved: 位置を合わせた施設名, renamed: 名称を合わせた施設名, missing: スポットが見つからない施設名 }
+export function syncFacilitiesToSpots() {
+    const result = { checked: false, moved: [], renamed: [], missing: [] };
+    if (state.features.length === 0) return result;
+
+    const spots = getSpotEntries();
+    if (spots.length === 0) return result;
+    result.checked = true;
+
+    const needElevation = [];
+
+    state.features.forEach(feature => {
+        const props = feature.properties || (feature.properties = {});
+        const spot = findFacilitySpot(feature, spots);
+        if (!spot) {
+            result.missing.push(props.name || props.id || '名称未設定');
+            return;
+        }
+
+        const spotName = spot.name || spot.id;
+        let changed = false;
+
+        if (props.name !== spotName) {
+            props.name = spotName;
+            result.renamed.push(spotName);
+            changed = true;
+        }
+
+        const [lng, lat] = feature.geometry.coordinates;
+        if (L.latLng(lat, lng).distanceTo(spot.latlng) >= FACILITY_SPOT_SYNC_TOLERANCE_M) {
+            if (placeFacilityAtSpot(feature, spot)) needElevation.push(feature);
+            result.moved.push(spotName);
+            changed = true;
+        }
+
+        if (changed) {
+            touchUpdatedAt(feature);
+            updateFacilityPopup(feature);
+        }
+    });
+
+    // 名称が変わった施設を選択中なら、ドロップダウンと入力欄を作り直す
+    if (result.moved.length > 0 || result.renamed.length > 0) {
+        refreshSelectedFacility();
+    }
+
+    // 標高の無いスポットに合わせた施設は、標高を取り直す（1件ずつ順に。メッセージは出さない）
+    if (needElevation.length > 0) {
+        (async () => {
+            for (const feature of needElevation) await applyElevation(feature, { quiet: true });
+        })();
+    }
+
+    return result;
+}
+
+// 照合の結果をメッセージの行にする（includeMissing: スポットが見つからない施設も書くか）
+export function facilitySyncMessageLines(result, { includeMissing = true } = {}) {
+    const lines = [];
+    if (result.moved.length > 0) {
+        lines.push(`使用禁止施設の位置をスポットに合わせました: ${result.moved.join('、')}`);
+    }
+    if (result.renamed.length > 0) {
+        lines.push(`使用禁止施設の名称をスポットに合わせました: ${result.renamed.join('、')}`);
+    }
+    if (includeMissing && result.missing.length > 0) {
+        lines.push(`スポットが見つからない使用禁止施設があります: ${result.missing.join('、')}`);
+    }
+    return lines;
+}
+
+// ===== 近いスポットの一覧（追加・移動中） =====
 
 // 指定位置に近いスポットを近い順に返す
 function findNearestSpots(latlng) {
@@ -609,35 +740,14 @@ function formatDistance(meters) {
     return meters < 1000 ? `${Math.round(meters)}m` : `${(meters / 1000).toFixed(1)}km`;
 }
 
-// 備考に「id=<スポットID>」を書く。既に書いてある id=（今あるスポットのID）は新しいIDに置き換え、
-// それ以外の備考は残す（id= が無ければ先頭に書く）
-function noteWithSpotId(note, spotId, knownSpotIds) {
-    const entry = `id=${spotId}`;
-    const current = (note || '').trim();
-    if (!current) return entry;
-
-    // 長いIDから探し、直後が末尾か空白のものだけを一致とする（「WC」と「WC2」の取り違えを防ぐ）
-    const ids = [...new Set(knownSpotIds)].sort((a, b) => b.length - a.length);
-    for (const id of ids) {
-        const old = `id=${id}`;
-        let from = 0;
-        let index;
-        while ((index = current.indexOf(old, from)) !== -1) {
-            const next = current.charAt(index + old.length);
-            if (next === '' || /\s/.test(next)) {
-                return current.slice(0, index) + entry + current.slice(index + old.length);
-            }
-            from = index + 1;
-        }
-    }
-
-    return `${entry} ${current}`;
-}
-
 // 指定位置に近いスポットを一覧にし、地図上で番号付きの円で囲む。
 // target: スポットに合わせる施設（null なら選んだスポットの位置に新しく追加する）
+// revertCoords: target をドラッグする前の座標（スポットを選ばずに一覧を閉じたら戻す）
 // スポットが無いときは一覧を出さずに false を返す
-function showSpotCandidates(latlng, target) {
+function showSpotCandidates(latlng, target, revertCoords = null) {
+    // 別の施設・追加の一覧が開いていれば閉じる（同じ施設の一覧は開き直すだけで、戻す位置は保つ）
+    if (spotPick.active && !(target && spotPick.target === target)) closeSpotList();
+
     const candidates = findNearestSpots(latlng);
     if (candidates.length === 0) {
         closeSpotList();
@@ -646,7 +756,7 @@ function showSpotCandidates(latlng, target) {
 
     spotPick.active = true;
     spotPick.target = target;
-    spotPick.origin = latlng;
+    spotPick.revertCoords = target ? revertCoords : null;
     spotPick.candidates = candidates;
     spotPick.circles = [];
     spotPick.layer.clearLayers();
@@ -736,21 +846,21 @@ function renderSpotCandidates() {
         container.appendChild(row);
     });
 
-    // スポットを選ばない選択肢（追加: クリックした位置に追加する / 移動: 放した位置のままにする）
-    const skipRow = createCandidateRow(
+    // スポットを選ばない選択肢（施設はスポットの位置にしか置かないため、キャンセルのみ）
+    const cancelRow = createCandidateRow(
         '<span class="facility-spot-rank facility-spot-rank-skip">－</span>',
-        `<span class="facility-spot-name">${target ? 'スポットに合わせない（この位置のまま）' : 'スポットを選ばずにこの位置に追加'}</span>`,
+        `<span class="facility-spot-name">${target ? 'キャンセル（元の位置に戻す）' : 'キャンセル（追加しない）'}</span>`,
         '',
-        skipSpotCandidate
+        cancelSpotCandidate
     );
-    skipRow.classList.add('facility-spot-skip');
-    container.appendChild(skipRow);
+    cancelRow.classList.add('facility-spot-skip');
+    container.appendChild(cancelRow);
 
     const hint = document.createElement('div');
     hint.className = 'facility-spot-hint';
     hint.textContent = target
-        ? 'スポットを選ぶと、名称と位置をスポットに合わせ、備考に「id=スポットID」を書きます'
-        : 'スポットを選ぶと、スポットの位置に施設を追加し、名称をスポットに合わせ、備考に「id=スポットID」を書きます';
+        ? 'スポットを選ぶと、施設をスポットの位置へ移し、名称とスポットIDをスポットに合わせます'
+        : 'スポットを選ぶと、スポットの位置に施設を追加します（名称とスポットIDはスポットのもの）';
     container.appendChild(hint);
 }
 
@@ -760,58 +870,53 @@ async function applySpotCandidate(index) {
     if (!candidate) return;
 
     const target = spotPick.target;
-    const knownSpotIds = getSpotEntries().map(spot => spot.id);
+    // 一覧を閉じる（ドラッグした施設はいったん元の位置に戻り、下でスポットの位置へ置き直す）
     closeSpotList();
 
     // 地図をクリックしていた場合は、スポットの位置に新しい施設を追加する
     if (!target) {
         showMessage(`スポット「${candidate.name || candidate.id}」の位置に施設を追加しました`, 'success');
-        await addFacilityAt(candidate.latlng, { name: candidate.name, note: `id=${candidate.id}` });
+        await addFacilityAtSpot(candidate);
         return;
     }
 
-    // 動かした施設の名称・位置をスポットに合わせ、備考にスポットIDを書く
+    // 動かした施設の名称・スポットID・位置をスポットに合わせる
     const props = target.properties || (target.properties = {});
-    if (candidate.name) props.name = candidate.name;
-    props.note = noteWithSpotId(props.note, candidate.id, knownSpotIds);
-    target.geometry.coordinates = [candidate.latlng.lng, candidate.latlng.lat];
+    props.name = candidate.name || candidate.id;
+    props.spotId = candidate.id;
+    const needsElevation = placeFacilityAtSpot(target, candidate);
     touchUpdatedAt(target);
-
-    const marker = state.markerMap.get(target);
-    if (marker) marker.setLatLng(candidate.latlng);
 
     refreshSelectedFacility();
     updateFacilityPopup(target);
     showMessage(`スポット「${candidate.name || candidate.id}」に合わせました`, 'success');
 
-    // スポットの位置で標高を取り直す
-    await applyElevation(target);
+    // スポットに標高が無ければ、スポットの位置で標高を取り直す
+    if (needsElevation) await applyElevation(target);
 }
 
-// スポットを選ばない（追加: クリックした位置に追加する / 移動: 放した位置のままにする）
-async function skipSpotCandidate() {
-    const { target, origin } = spotPick;
+// スポットを選ばずに一覧を閉じる（追加: 追加しない / ドラッグ: 施設を元の位置に戻す）
+function cancelSpotCandidate() {
+    const moved = !!spotPick.target;
     closeSpotList();
-
-    if (target) {
-        showMessage('位置はそのままにしました', 'success');
-        return;
-    }
-
-    showMessage('施設を追加しました', 'success');
-    await addFacilityAt(origin);
+    showMessage(moved ? '施設を元の位置に戻しました' : '施設の追加をキャンセルしました', 'success');
 }
 
-// 近いスポットの一覧と地図上の円を片付ける
+// 近いスポットの一覧と地図上の円を片付ける。
+// ドラッグして放しただけの施設（スポットを選んでいない）は元の位置に戻す
 function closeSpotList() {
     if (!spotPick.active) return;
+
+    if (spotPick.target && spotPick.revertCoords) {
+        restoreFacilityPosition(spotPick.target, spotPick.revertCoords);
+    }
 
     spotPick.layer.clearLayers();
     if (state.map.hasLayer(spotPick.layer)) state.map.removeLayer(spotPick.layer);
 
     spotPick.active = false;
     spotPick.target = null;
-    spotPick.origin = null;
+    spotPick.revertCoords = null;
     spotPick.candidates = [];
     spotPick.circles = [];
 
@@ -844,23 +949,7 @@ function setupPanelEvents() {
         highlightFacility(this.value);
     });
 
-    // 選択施設名のフォーカス離脱時の処理
-    document.getElementById('selectedFacilityName').addEventListener('blur', function () {
-        const newName = this.value.trim();
-
-        const feature = state.selectedFeature;
-        if (!feature || !newName) return;
-
-        const currentName = (feature.properties && feature.properties.name) || '';
-        if (newName === currentName) return;
-
-        feature.properties.name = newName;
-        touchUpdatedAt(feature);
-        refreshSelectedFacility();
-        updateFacilityPopup(feature);
-
-        showMessage('施設名を更新しました', 'success');
-    });
+    // 選択施設名・スポットIDは編集できない（スポットから決まる）。変えるときは「追加・移動」でスポットを選び直す
 
     // 備考（note）のフォーカス離脱時の処理
     document.getElementById('facilityNote').addEventListener('blur', function () {
@@ -916,14 +1005,14 @@ function setupPanelEvents() {
             return;
         }
 
-        enterAddMoveFacilityMode();
-
-        // スポットを読み込んでいれば、クリック・ドラッグした位置に近いスポットを一覧にする
-        if (getSpotEntries().length > 0) {
-            showMessage('地図をクリックすると、近いスポットを一覧にします。\n選んだスポットの位置に施設を追加します。\n施設はドラッグで移動でき、放した位置でもスポットを選べます。\nボタンをもう一度クリックで解除', 'success');
-        } else {
-            showMessage('施設をドラッグして移動できます。\n地図をクリックで新しい施設を追加できます。\n（スポットを読み込むと、近いスポットを一覧から選べます）\nボタンをもう一度クリックで解除', 'success');
+        // 使用禁止施設はスポットの位置にしか置かないため、スポットが無ければ始めない
+        if (getSpotEntries().length === 0) {
+            showMessage('使用禁止施設はスポットの位置に登録します。\n先に統合GeoJSON（スポット）を読み込んでください', 'warning');
+            return;
         }
+
+        enterAddMoveFacilityMode();
+        showMessage('地図をクリックすると、近いスポットを一覧にします。\n選んだスポットの位置に施設を追加します。\n施設をドラッグして放すと、近いスポットから選び直せます（キャンセルで元の位置に戻ります）。\nボタンをもう一度クリックで解除', 'success');
     });
 
     // 削除ボタン

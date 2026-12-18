@@ -696,6 +696,12 @@ button:hover {
     background-color: white;
 }
 
+/* 編集できない欄（スポットID） */
+.spot-name-input[readonly] {
+    background-color: #f8f9fa;
+    color: #555;
+}
+
 .spot-category {
     display: flex;
     align-items: center;
@@ -874,6 +880,12 @@ button:hover {
     border: 2px solid #333;
     border-radius: 4px;
     background-color: white;
+}
+
+/* 編集できない欄（使用禁止施設の名称・スポットID。スポットから決まる） */
+.closure-name-input[readonly] {
+    background-color: #f8f9fa;
+    color: #555;
 }
 
 .closure-radio-row {
@@ -1359,7 +1371,7 @@ button:hover {
     background: #0056b3;
 }
 
-/* <dialog> で作るモーダル（登録地点0件の出力確認） */
+/* <dialog> で作るモーダル（登録地点・使用禁止施設の出力確認） */
 .modal-dialog {
     border: none;
     max-width: 360px;
@@ -1373,6 +1385,13 @@ button:hover {
     margin: 0 0 10px;
     font-size: 13px;
     line-height: 1.6;
+}
+
+/* スポットが見つからない使用禁止施設の一覧 */
+ul.modal-text {
+    padding-left: 1.5em;
+    max-height: 8em;
+    overflow-y: auto;
 }
 
 .modal-btn-danger {

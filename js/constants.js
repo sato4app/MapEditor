@@ -135,7 +135,8 @@ export const CLOSURE_KIND_LABELS = {
 };
 
 // 統合GeoJSONで使われるclosure以外のtype（と使用禁止施設のtype）。
-// 統合GeoJSON・使用禁止施設のファイルを誤って「登録地点のファイル読み込み」で選んでも取り込まないための除外リスト。
+// 統合GeoJSONを誤って「ファイル読み込み」（登録地点・使用禁止施設）で選んでも、通行止めとして取り込まないための除外リスト。
+// 使用禁止施設（facility）は同じファイルに入っているが、通行止めとは別に振り分けて取り込む
 export const NON_CLOSURE_TYPES = [
     'ポイントGPS', 'point', 'route', 'route_waypoint', 'spot', 'スポット', 'area', 'facility'
 ];
@@ -170,6 +171,10 @@ export const FACILITY_NEAREST_SPOT_COUNT = 5;
 
 // 近いスポットの一覧の候補を地図上で囲む円の色（既存の表示に無い紫）
 export const FACILITY_SPOT_CANDIDATE_COLOR = '#9333EA';
+
+// 使用禁止施設の位置がスポットからずれているとみなす距離（m）。これ以上ずれていればスポットの位置へ合わせる。
+// 出力時の座標の丸め（小数点以下5桁・約1m）による差は合わせ直さない
+export const FACILITY_SPOT_SYNC_TOLERANCE_M = 1;
 
 // スポット区分のリスト
 export const SPOT_CATEGORIES = [

@@ -21,6 +21,86 @@ let duplicateExtractRectangle = null; // ドラッグ中/直近の長方形レ�
 const duplicateMarkedSpots = new Set(); // アクア色に変えたマーカー(featureを保持)
 const duplicateClickHandlerMap = new Map(); // feature -> 削除用clickハンドラ
 
+// スポットをドラッグして動かしたときに呼ぶ処理（app.jsで設定。使用禁止施設をスポットに合わせる）
+let spotMovedHandler = null;
+
+// ===== スポットID（spot + 3桁の連番） =====
+// スポットIDは「spot」+ 3桁の連番（spot001〜）。名称は name に持つため、IDには含めない。
+// 読み込み時（ファイル順）と追加時に振る。使用禁止施設が spotId で参照するため、一度振ったIDは変えず、
+// 削除したスポットの番号も使い回さない。最後に振った番号は統合GeoJSONの lastSpotIdNumber に記録し、
+// 次に読み込んだときに引き継ぐ（fileIO.js）。
+const SPOT_ID_PATTERN = /^spot(\d{3,})$/;
+let lastSpotIdNumber = 0;
+
+// 番号からスポットIDを作る（1 → spot001）
+function formatSpotId(number) {
+    return `spot${String(number).padStart(3, '0')}`;
+}
+
+// spot + 3桁 のIDなら番号を、そうでなければ null を返す
+function spotIdNumber(id) {
+    const matched = SPOT_ID_PATTERN.exec(typeof id === 'string' ? id : '');
+    return matched ? parseInt(matched[1], 10) : null;
+}
+
+// 最後に振ったスポットIDの番号（GeoJSON出力で lastSpotIdNumber として書き出す）
+export function getLastSpotIdNumber() {
+    return lastSpotIdNumber;
+}
+
+// 使った番号を記録する（読み込んだファイルの lastSpotIdNumber・既存のスポットID）。小さい番号では戻さない
+export function noteLastSpotIdNumber(number) {
+    if (Number.isInteger(number) && number > lastSpotIdNumber) lastSpotIdNumber = number;
+}
+
+// 次のスポットIDを振る
+function nextSpotId() {
+    lastSpotIdNumber++;
+    return formatSpotId(lastSpotIdNumber);
+}
+
+// 読み込んだスポットにIDを振る（読み込み時。newSpots はファイル順）。
+// spot + 3桁 でないID（GeoReferencer の spot01_名称・名称そのまま・IDなし）と、
+// 読み込み済みのスポット・今回の先のスポットと重なるIDには、新しい番号を振る。
+// existingFeatures: 読み込み済みの Feature（スポット以外も含んでよい）
+// 戻り値: { renumbered: 新しく振った件数, duplicated: うちIDの重複が理由の件数, first, last: 振ったIDの範囲 }
+export function assignSpotIds(existingFeatures, newSpots) {
+    const usedIds = new Set();
+    existingFeatures.forEach(f => {
+        if (!f.properties || f.properties.type !== 'spot') return;
+        const number = spotIdNumber(f.properties.id);
+        if (number === null) return;
+        usedIds.add(f.properties.id);
+        noteLastSpotIdNumber(number);
+    });
+
+    // 今回のスポットの spot + 3桁 の番号も先に確保し、新しく振る番号と重ならないようにする
+    newSpots.forEach(f => noteLastSpotIdNumber(spotIdNumber(f.properties.id)));
+
+    const result = { renumbered: 0, duplicated: 0, first: '', last: '' };
+    newSpots.forEach(f => {
+        const id = f.properties.id;
+        const isSpotId = spotIdNumber(id) !== null;
+        if (isSpotId && !usedIds.has(id)) {
+            usedIds.add(id);
+            return;
+        }
+        if (isSpotId) result.duplicated++;
+
+        // IDを先頭に置き直す（ほかのプロパティの順は保つ）
+        const newId = nextSpotId();
+        const { id: _oldId, ...rest } = f.properties;
+        f.properties = { id: newId, ...rest };
+        usedIds.add(newId);
+
+        result.renumbered++;
+        if (!result.first) result.first = newId;
+        result.last = newId;
+    });
+
+    return result;
+}
+
 // スポットのマーカーにポップアップ（名称・英語名）を付ける。
 // 内容は開くたびに feature から作るため、名称・英語名を変更すると次に開いたときに反映される
 export function bindSpotPopup(marker, feature) {
@@ -49,6 +129,10 @@ export function setSpotMapClickHandler(handler) {
 
 export function setDraggableSpotMarker(marker) {
     draggableSpotMarker = marker;
+}
+
+export function setSpotMovedHandler(handler) {
+    spotMovedHandler = handler;
 }
 
 // スポット一覧の抽出
@@ -110,9 +194,9 @@ export function updateSpotDropdown() {
     }
 }
 
-// スポットの入力欄（選択スポット・英語名・スポット区分）を空にする
+// スポットの入力欄（選択スポット・スポットID・英語名・スポット区分）を空にする
 export function clearSpotInputs() {
-    ['selectedSpotName', 'spotEnglishName', 'spotCategory'].forEach(id => {
+    ['selectedSpotName', 'selectedSpotId', 'spotEnglishName', 'spotCategory'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -172,6 +256,10 @@ export function highlightSpot(spotIndex, spotMarkerMap) {
     // テキストボックスは改行を保持できないため、改行はスペースに変換して表示する
     // （元の名称は feature 側にそのまま残す）
     document.getElementById('selectedSpotName').value = normalizeId(spot.name);
+
+    // スポットIDを表示（編集不可）
+    const spotId = spot.feature.properties && spot.feature.properties.id;
+    document.getElementById('selectedSpotId').value = spotId || '';
 
     // 英語名を表示（名称と同じく改行はスペースに変換）
     const englishName = spot.feature.properties && spot.feature.properties.englishName;
@@ -269,8 +357,9 @@ export function addSpotToMap(latlng, loadedData, spotMarkerMap, geoJsonLayer) {
     const newSpotFeature = {
         type: 'Feature',
         properties: {
-            type: 'spot',
-            name: newSpotName
+            id: nextSpotId(),
+            name: newSpotName,
+            type: 'spot'
         },
         geometry: {
             type: 'Point',
@@ -364,6 +453,7 @@ export function makeSpotDraggable(marker, feature) {
             feature.geometry.coordinates = [newLatLng.lng, newLatLng.lat];
         }
         showMessage('スポットの位置を更新しました', 'success');
+        if (spotMovedHandler) spotMovedHandler(feature);
     });
 }
 

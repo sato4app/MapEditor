@@ -1,6 +1,7 @@
 // 通行止め・通行困難地点（closure）の登録機能
 // 統合GeoJSON（ポイント・ルート・スポット・エリア）とは別に、本モジュール内で
-// closureのFeatureを保持し、専用ファイルとして入出力する（fileIO.js）。
+// closureのFeatureを保持し、使用禁止施設（facilityEditor.js）と同じ1つのファイルで入出力する（fileIO.js）。
+// 通行止め・通行困難地点は位置そのものが情報（スポットとは結び付けない）。
 
 import {
     MODES, CLOSURE_STYLES, CLOSURE_ICON_BOX, CLOSURE_HIGHLIGHT_COLOR, CLOSURE_KIND_LABELS,
@@ -21,8 +22,7 @@ export const state = {
     selectedFeature: null,
     selectedMarker: null,
     isAddMoveMode: false,
-    mapClickHandler: null,
-    loadedVersion: ''        // 読み込んだファイルのversion（出力時に引き継ぐ）
+    mapClickHandler: null
 };
 
 // 地図とレイヤーを受け取って初期化（app.jsから呼ぶ）

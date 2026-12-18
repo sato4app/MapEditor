@@ -180,6 +180,13 @@
                 <input type="text" class="spot-name-input" id="selectedSpotName">
             </div>
 
+            <!-- スポットIDは読み込み時・追加時に振る（spot + 3桁）。使用禁止施設が参照するため編集できない -->
+            <div class="spot-name">
+                <span class="spot-label">スポットID</span>
+                <input type="text" class="spot-name-input" id="selectedSpotId" readonly
+                    title="読み込み時・追加時に振るID（使用禁止施設のスポットIDと対応する）">
+            </div>
+
             <div class="spot-name">
                 <span class="spot-label">英語名</span>
                 <input type="text" class="spot-name-input" id="spotEnglishName">
@@ -309,9 +316,17 @@
                 </select>
             </div>
 
+            <!-- 使用禁止施設はスポットが基点。名称・スポットIDはスポットから決まるため編集できない -->
             <div class="closure-name">
                 <span class="closure-label">選択施設</span>
-                <input type="text" class="closure-name-input" id="selectedFacilityName">
+                <input type="text" class="closure-name-input" id="selectedFacilityName" readonly
+                    title="名称はスポットの名称（「追加・移動」でスポットを選び直すと変わる）">
+            </div>
+
+            <div class="closure-name">
+                <span class="closure-label">スポットID</span>
+                <input type="text" class="closure-name-input" id="facilitySpotId" readonly
+                    title="施設の基点のスポット。位置はこのスポットに合わせる">
             </div>
 
             <div class="closure-name">
@@ -344,7 +359,7 @@
 
             <div class="closure-buttons">
                 <button class="closure-btn" id="addMoveFacilityBtn"
-                    title="地図をクリックすると近いスポットを一覧にし、選んだスポットの位置に施設を追加する。施設はドラッグで移動できる">追加・移動</button>
+                    title="地図をクリックすると近いスポットを一覧にし、選んだスポットの位置に施設を追加する。施設をドラッグして放すと、近いスポットから選び直せる">追加・移動</button>
                 <button class="closure-btn" id="deleteFacilityBtn">削除</button>
             </div>
 
@@ -428,43 +443,59 @@
         </div>
     </div>
 
-    <!-- 登録地点0件（全解除用）の出力確認。初期フォーカスはキャンセルに置く -->
+    <!-- 登録地点（通行止め・通行困難）0件の出力確認。登録地点と使用禁止施設は1つのファイルで出力するため、
+         施設が残っていても登録地点が0件なら、公開中の登録地点はすべて消える。初期フォーカスはキャンセルに置く -->
     <dialog id="closureEmptyExportDialog" class="modal-box modal-dialog" aria-labelledby="closureEmptyExportTitle">
         <form method="dialog">
             <div class="modal-title" id="closureEmptyExportTitle">登録地点が0件です</div>
             <p class="modal-text">
-                全解除用のファイルを出力します。<br>
-                MapPublisher で公開すると、<strong>公開中の通行止め・通行困難地点がすべて消えます。</strong>
+                MapPublisher で公開すると、<strong>公開中の通行止め・通行困難地点がすべて消えます。</strong><br>
+                <span id="closureEmptyExportFacilityText"></span>
             </p>
             <p class="modal-text">
-                一部だけを解除する場合はキャンセルし、前回のファイルを読み込んでから、解除する地点を削除してください。
+                一部だけを解除する場合はキャンセルし、前回のファイルを読み込んでから、解除する地点・施設を削除してください。
             </p>
             <p class="modal-text">
                 保存時にファイル名の先頭「Closure-」は変えないでください（MapPublisher で読み込めなくなります）。
             </p>
             <div class="modal-actions">
-                <button class="modal-btn modal-btn-danger" value="export">0件で出力</button>
+                <button class="modal-btn modal-btn-danger" value="export">このまま出力</button>
                 <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
             </div>
         </form>
     </dialog>
 
-    <!-- 使用禁止施設0件（全解除用）の出力確認。初期フォーカスはキャンセルに置く -->
-    <dialog id="facilityEmptyExportDialog" class="modal-box modal-dialog" aria-labelledby="facilityEmptyExportTitle">
+    <!-- 使用禁止施設があるのにスポットを読み込んでいないときの出力確認（施設の位置をスポットに合わせられない） -->
+    <dialog id="facilityNoSpotExportDialog" class="modal-box modal-dialog" aria-labelledby="facilityNoSpotExportTitle">
         <form method="dialog">
-            <div class="modal-title" id="facilityEmptyExportTitle">登録施設が0件です</div>
+            <div class="modal-title" id="facilityNoSpotExportTitle">スポットを読み込んでいません</div>
             <p class="modal-text">
-                全解除用のファイルを出力します。<br>
-                公開すると、<strong>公開中の使用禁止施設がすべて消えます。</strong>
+                使用禁止施設の位置を、スポットの今の位置に合わせられません。
             </p>
             <p class="modal-text">
-                一部だけを解除する場合はキャンセルし、前回のファイルを読み込んでから、解除する施設を削除してください。
-            </p>
-            <p class="modal-text">
-                保存時にファイル名の先頭「Facility-」は変えないでください。
+                スポットの位置を変えた場合はキャンセルし、統合GeoJSON（スポット）を読み込んでから出力してください。
             </p>
             <div class="modal-actions">
-                <button class="modal-btn modal-btn-danger" value="export">0件で出力</button>
+                <button class="modal-btn modal-btn-danger" value="export">このまま出力</button>
+                <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- スポットIDのスポットが見つからない使用禁止施設があるときの出力確認 -->
+    <dialog id="facilitySpotMissingExportDialog" class="modal-box modal-dialog" aria-labelledby="facilitySpotMissingExportTitle">
+        <form method="dialog">
+            <div class="modal-title" id="facilitySpotMissingExportTitle">スポットが見つからない施設があります</div>
+            <p class="modal-text">
+                次の使用禁止施設は、スポットIDのスポットが見つからないため、位置をスポットに合わせていません。
+            </p>
+            <ul class="modal-text" id="facilitySpotMissingList"></ul>
+            <p class="modal-text">
+                スポットを削除した・スポットのIDを変えた可能性があります。キャンセルし、施設を削除するか、
+                「追加・移動」で施設をドラッグしてスポットを選び直してください。
+            </p>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-danger" value="export">このまま出力</button>
                 <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
             </div>
         </form>

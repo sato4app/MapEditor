@@ -4,7 +4,7 @@ import { MODES } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
-import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupClosureFileLoad, setupClosureFileExport, setupFacilityFileLoad, setupFacilityFileExport } from './fileIO.js';
+import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupRestrictionFileLoad, setupRestrictionFileExport } from './fileIO.js';
 import * as RouteEditor from './routeEditor.js';
 import * as RouteCompare from './routeCompare.js';
 import * as SpotEditor from './spotEditor.js';
@@ -31,16 +31,23 @@ ClosureEditor.initClosureEditor(map, geoJsonLayer);
 // 使用禁止施設の初期化（パネルのイベントもここで設定する）
 FacilityEditor.initFacilityEditor({ map, layer: geoJsonLayer, spotMarkerMap, getLoadedData });
 
+// スポットを動かしたら、そのスポットを基点とする使用禁止施設も一緒に動かす
+SpotEditor.setSpotMovedHandler(() => {
+    const result = FacilityEditor.syncFacilitiesToSpots();
+    if (result.moved.length > 0) {
+        showMessage(`スポットの位置を更新しました\n使用禁止施設も移動しました: ${result.moved.join('、')}`, 'success');
+    }
+});
+
 // ファイル入出力の設定
 setupFileInput(map, geoJsonLayer, markerMap, spotMarkerMap);
 setupFileExport();
 setupGeoJsonLoad(map, geoJsonLayer, markerMap, spotMarkerMap, areaLayerMap);
 setupRouteSpotExcelLoad();
 setupRouteSpotExcelExport();
-setupClosureFileLoad();
-setupClosureFileExport();
-setupFacilityFileLoad();
-setupFacilityFileExport();
+// 登録地点・使用禁止施設は1つのファイルで入出力する（どちらのパネルのボタンも同じ動き）
+setupRestrictionFileLoad();
+setupRestrictionFileExport();
 
 // モード切り替え処理
 document.querySelectorAll('input[name="mode"]').forEach(radio => {
