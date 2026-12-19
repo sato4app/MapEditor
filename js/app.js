@@ -148,12 +148,14 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
     });
 });
 
-// 起動時は「ファイル入出力」モードで始める。
-// 再読み込み時にブラウザが前回のラジオボタンの選択を復元し、パネルの表示（HTMLの初期状態＝ファイル入出力）と
-// 食い違うことがあるため、選択をファイル入出力に戻して change を発生させ、表示を合わせる
-const initialModeRadio = document.querySelector(`input[name="mode"][value="${MODES.GEOJSON}"]`);
-initialModeRadio.checked = true;
-initialModeRadio.dispatchEvent(new Event('change'));
+// ブラウザに入力欄の状態を保存・復元させない。
+// ブラウザを開き直したときや「戻る」で、ブラウザは前回の入力値・ラジオボタンの選択を復元する。
+// 復元はこのスクリプトの実行後に行われることがあり、起動時に値を戻しても上書きされてしまう。
+// データは引き継がれないため、復元された値は古いだけで意味がない。
+// （モードのラジオボタンは、復元の時期によらず確実に防げるよう index.html でも autocomplete="off" を指定している）
+document.querySelectorAll('input, select, textarea').forEach(el => {
+    el.setAttribute('autocomplete', 'off');
+});
 
 // ========================================
 // ルート編集モードのイベントハンドラー
