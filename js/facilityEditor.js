@@ -10,6 +10,7 @@
 // - スポットとの照合（syncFacilitiesToSpots）: スポットの位置から1m以上ずれていれば施設をスポットの位置へ動かし、
 //   名称もスポットに合わせる。ファイルの読み込み・スポットの移動・出力のときに行う
 // スポットを読み込んでいないときは「追加・移動」を始めない（スポットの無い施設は登録しない）。
+// 前回のファイル（登録地点・使用禁止施設）を読み込んでいないときは、「追加・移動」を始める前に確かめる（fileIO.js）。
 
 import {
     MODES, FACILITY_STYLES, FACILITY_ICON_BOX, FACILITY_HIGHLIGHT_COLOR, FACILITY_KIND_LABELS,
@@ -33,6 +34,7 @@ export const state = {
     layer: null,             // マーカーを追加するレイヤー（geoJsonLayer）
     spotMarkerMap: null,     // スポットのFeature -> マーカー（追加・移動中はスポットのクリックも受け付ける）
     getLoadedData: null,     // 統合GeoJSON（スポットの検索に使う）
+    confirmAddStart: null,   // 「追加・移動」を始めてよいかを確かめる（前回のファイルを読み込んだか。false なら始めない）
     features: [],            // facility Featureの配列（内部の正本）
     facilities: [],          // ドロップダウン用 { name, feature }
     markerMap: new Map(),    // feature -> marker
@@ -55,11 +57,12 @@ const spotPick = {
 };
 
 // 初期化（app.jsから呼ぶ）。パネルのイベントもここで設定する
-export function initFacilityEditor({ map, layer, spotMarkerMap, getLoadedData }) {
+export function initFacilityEditor({ map, layer, spotMarkerMap, getLoadedData, confirmAddStart }) {
     state.map = map;
     state.layer = layer;
     state.spotMarkerMap = spotMarkerMap;
     state.getLoadedData = getLoadedData;
+    state.confirmAddStart = confirmAddStart || null;
     spotPick.layer = L.layerGroup();
 
     setupPanelEvents();
@@ -1012,7 +1015,7 @@ function setupPanelEvents() {
     });
 
     // 追加・移動ボタン
-    document.getElementById('addMoveFacilityBtn').addEventListener('click', function () {
+    document.getElementById('addMoveFacilityBtn').addEventListener('click', async function () {
         if (state.isAddMoveMode) {
             exitAddMoveFacilityMode();
             showMessage('追加・移動モードを解除しました', 'success');
@@ -1024,6 +1027,9 @@ function setupPanelEvents() {
             showMessage('使用禁止施設はスポットの位置に登録します。\n先に統合GeoJSON（スポット）を読み込んでください', 'warning');
             return;
         }
+
+        // 前回のファイルを読み込んでいなければ、追加を始める前に確かめる（読み込まずに出力すると公開中の地点・施設が消えるため）
+        if (state.confirmAddStart && !(await state.confirmAddStart())) return;
 
         enterAddMoveFacilityMode();
         showMessage('地図をクリックすると、近いスポットを一覧にします。\n選んだスポットの位置に施設を追加します。\n施設をドラッグして放すと、近いスポットから選び直せます（キャンセルで元の位置に戻ります）。\nボタンをもう一度クリックで解除', 'success');

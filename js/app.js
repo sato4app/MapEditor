@@ -4,7 +4,7 @@ import { MODES } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
-import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupRestrictionFileLoad, setupRestrictionFileExport } from './fileIO.js';
+import { getLoadedData, initData, setupFileInput, setupFileExport, setupGeoJsonLoad, setupRouteSpotExcelLoad, setupRouteSpotExcelExport, setupRestrictionFileLoad, setupRestrictionFileExport, confirmRestrictionAddStart } from './fileIO.js';
 import * as RouteEditor from './routeEditor.js';
 import * as RouteCompare from './routeCompare.js';
 import * as SpotEditor from './spotEditor.js';
@@ -28,8 +28,12 @@ RouteCompare.initRouteCompare({ map, markerMap, geoJsonLayer, getLoadedData });
 // 登録地点（通行止め・通行困難地点）の初期化
 ClosureEditor.initClosureEditor(map, geoJsonLayer);
 
-// 使用禁止施設の初期化（パネルのイベントもここで設定する）
-FacilityEditor.initFacilityEditor({ map, layer: geoJsonLayer, spotMarkerMap, getLoadedData });
+// 使用禁止施設の初期化（パネルのイベントもここで設定する）。
+// 「追加・移動」を始める前に、前回のファイルを読み込んだかを確かめる（登録地点と同じ確認）
+FacilityEditor.initFacilityEditor({
+    map, layer: geoJsonLayer, spotMarkerMap, getLoadedData,
+    confirmAddStart: () => confirmRestrictionAddStart('facilityFileInput')
+});
 
 // スポットを動かしたら、そのスポットを基点とする使用禁止施設も一緒に動かす
 SpotEditor.setSpotMovedHandler(() => {
@@ -762,13 +766,16 @@ document.querySelectorAll('input[name="closureReason"]').forEach(radio => {
 });
 
 // 追加・移動ボタン
-document.getElementById('addMoveClosureBtn').addEventListener('click', function () {
+document.getElementById('addMoveClosureBtn').addEventListener('click', async function () {
     // 既に追加・移動モードの場合は解除
     if (ClosureEditor.state.isAddMoveMode) {
         ClosureEditor.exitAddMoveClosureMode();
         showMessage('追加・移動モードを解除しました', 'success');
         return;
     }
+
+    // 前回のファイルを読み込んでいなければ、追加を始める前に確かめる（読み込まずに出力すると公開中の地点・施設が消えるため）
+    if (!(await confirmRestrictionAddStart('closureFileInput'))) return;
 
     // 追加・移動モードを開始（全ての登録地点をドラッグ可能にし、地図クリックで追加）
     ClosureEditor.enterAddMoveClosureMode();

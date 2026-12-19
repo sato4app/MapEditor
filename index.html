@@ -443,6 +443,31 @@
         </div>
     </div>
 
+    <!-- 前回のファイルを読み込まずに、登録地点・使用禁止施設の「追加・移動」を始めるときの確認（このセッションで1回だけ）。
+         出力したファイルは公開中のデータを丸ごと置き換え、後から読み込むと同じIDの地点・施設はスキップされるため、
+         追加を始める前に確かめる。初期フォーカスは「ファイルを読み込む」に置く -->
+    <dialog id="restrictionNotLoadedDialog" class="modal-box modal-dialog modal-dialog-wide" aria-labelledby="restrictionNotLoadedTitle">
+        <form method="dialog">
+            <div class="modal-title" id="restrictionNotLoadedTitle">前回のファイルを読み込んでいません</div>
+            <p class="modal-text">
+                登録地点と使用禁止施設は1つのファイルに出力し、MapPublisher で公開すると、公開中のデータがそのファイルの内容に置き換わります。
+                <strong>読み込まずに追加して出力すると、ファイルに無い公開中の登録地点・使用禁止施設は消えます。</strong>
+            </p>
+            <p class="modal-text">
+                公開中のデータに追加・変更する場合は、先に前回のファイル（Closure-～.geojson）を読み込んでください。
+                追加した後から読み込むと、追加したものと同じIDの地点・施設は読み込まれません。
+            </p>
+            <p class="modal-text">
+                初めてファイルを作る場合は「読み込まずに追加」を選んでください（以後は確かめません）。
+            </p>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-primary" value="load" autofocus>ファイルを読み込む</button>
+                <button class="modal-btn modal-btn-danger" value="add">読み込まずに追加</button>
+                <button class="modal-btn" value="cancel">キャンセル</button>
+            </div>
+        </form>
+    </dialog>
+
     <!-- 登録地点（通行止め・通行困難）0件の出力確認。登録地点と使用禁止施設は1つのファイルで出力するため、
          施設が残っていても登録地点が0件なら、公開中の登録地点はすべて消える。初期フォーカスはキャンセルに置く -->
     <dialog id="closureEmptyExportDialog" class="modal-box modal-dialog" aria-labelledby="closureEmptyExportTitle">

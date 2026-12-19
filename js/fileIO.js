@@ -1161,6 +1161,11 @@ async function saveBlobAsFile(blob, filename, fileType = GEOJSON_FILE_TYPE) {
 // 読み込んだファイルの公開用version（本アプリでは編集しないが、出力時に引き継ぐ）
 let restrictionLoadedVersion = '';
 
+// 前回のファイル（登録地点・使用禁止施設）を読み込んだか。0件のファイル（全解除用）も読み込んだとみなす
+let restrictionFileLoaded = false;
+// 前回のファイルを読み込まずに追加することを、利用者が確かめたか（確かめるのはこのセッションで1回だけ）
+let restrictionAddWithoutLoadConfirmed = false;
+
 // 取り込み対象の closure か判定する。
 // 公開ストア由来のgeojsonにはproperties.typeが無いため、typeの有無では絞り込まず、
 // 統合GeoJSON由来の既知type（と使用禁止施設）だけを除外する。
@@ -1224,6 +1229,7 @@ async function loadRestrictionFiles(files) {
     let closureCount = 0;
     let facilityCount = 0;
     let skippedCount = 0;
+    let emptyFileLoaded = false; // 0件のファイル（全解除用）を読み込んだか
 
     for (const file of files) {
         let json;
@@ -1242,6 +1248,15 @@ async function loadRestrictionFiles(files) {
         // 公開用のversionは編集対象外だが、出力時に引き継げるよう保持する
         if (typeof json.version === 'string' && json.version.trim()) {
             restrictionLoadedVersion = json.version.trim();
+        }
+
+        // 0件のファイル（全解除用）、または登録地点・施設が1件でもあるファイル（ID重複でスキップしたものを含む）なら、
+        // 前回のファイルを読み込んだとみなす（統合GeoJSONなどを誤って選んだときは含めない）
+        if (json.features.length === 0) {
+            restrictionFileLoaded = true;
+            emptyFileLoaded = true;
+        } else if (json.features.some(f => isImportableFacility(f) || isImportableClosure(f))) {
+            restrictionFileLoaded = true;
         }
 
         json.features.forEach(f => {
@@ -1275,6 +1290,8 @@ async function loadRestrictionFiles(files) {
     if (closureCount + facilityCount === 0) {
         if (skippedCount > 0) {
             showMessage(`${skippedCount}件すべてがID重複のためスキップされました`, 'warning');
+        } else if (emptyFileLoaded) {
+            showMessage('登録地点・使用禁止施設が0件のファイル（全解除用）を読み込みました', 'success');
         } else {
             showMessage('通行止め・通行困難地点、使用禁止施設のデータが見つかりませんでした', 'warning');
         }
@@ -1369,17 +1386,43 @@ function buildFacilityExportFeature(feature) {
     };
 }
 
-// 出力してよいかを <dialog> で確かめる（dialogId で確認ダイアログを指定。「このまま出力」なら true）。
-// confirm() は使わない。閉じるまでに5秒を超えるとユーザー操作とみなされず、保存先のダイアログを開けないため。
-// ダイアログ内のボタンを押した直後に保存処理へ進めば、読むのに時間がかかっても開ける
-function confirmByDialog(dialogId) {
+// <dialog> を開き、閉じたときに押したボタンの value を返す（Esc で閉じたときは ''）。
+// confirm() は使わない。閉じるまでに5秒を超えるとユーザー操作とみなされず、保存先・ファイル選択のダイアログを開けないため。
+// ダイアログ内のボタンを押した直後に次の処理へ進めば、読むのに時間がかかっても開ける
+function openDialog(dialogId) {
     const dialog = document.getElementById(dialogId);
     dialog.returnValue = ''; // Esc で閉じたときに前回の選択が残らないように
 
     return new Promise(resolve => {
-        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'export'), { once: true });
+        dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
         dialog.showModal();
     });
+}
+
+// 出力してよいかを <dialog> で確かめる（dialogId で確認ダイアログを指定。「このまま出力」なら true）
+async function confirmByDialog(dialogId) {
+    return (await openDialog(dialogId)) === 'export';
+}
+
+// 登録地点・使用禁止施設の「追加・移動」を始めてよいかを確かめる（両パネルの「追加・移動」ボタンから呼ぶ）。
+// 出力したファイルを MapPublisher で公開すると、公開中のデータはそのファイルの内容に置き換わるため、
+// 前回のファイルを読み込まずに追加して出力すると、ファイルに無い公開中の地点・施設が消える。
+// 後から前回のファイルを読み込むと、先に追加したものと同じID（C-01・F-01 など）の地点・施設は
+// ID重複でスキップされるので、出力時ではなく追加を始める前に確かめる。
+// 「ファイルを読み込む」を選んだら fileInputId のファイル選択を開き、追加は始めない
+export async function confirmRestrictionAddStart(fileInputId) {
+    if (restrictionFileLoaded || restrictionAddWithoutLoadConfirmed) return true;
+
+    const choice = await openDialog('restrictionNotLoadedDialog');
+    if (choice === 'add') {
+        restrictionAddWithoutLoadConfirmed = true;
+        return true;
+    }
+    if (choice === 'load') {
+        // ボタンを押した直後なので、ファイル選択のダイアログを開ける
+        document.getElementById(fileInputId).click();
+    }
+    return false;
 }
 
 // 登録地点・使用禁止施設を1つのファイルに出力する。

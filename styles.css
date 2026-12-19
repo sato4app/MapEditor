@@ -1377,6 +1377,15 @@ button:hover {
     max-width: 360px;
 }
 
+/* ボタンが3つ並ぶモーダル（前回のファイルを読み込んでいないときの確認）。狭い画面ではボタンを折り返す */
+.modal-dialog-wide {
+    max-width: 460px;
+}
+
+.modal-dialog-wide .modal-actions {
+    flex-wrap: wrap;
+}
+
 .modal-dialog::backdrop {
     background: rgba(0, 0, 0, 0.5);
 }
