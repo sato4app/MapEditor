@@ -148,6 +148,13 @@ document.querySelectorAll('input[name="mode"]').forEach(radio => {
     });
 });
 
+// 起動時は「ファイル入出力」モードで始める。
+// 再読み込み時にブラウザが前回のラジオボタンの選択を復元し、パネルの表示（HTMLの初期状態＝ファイル入出力）と
+// 食い違うことがあるため、選択をファイル入出力に戻して change を発生させ、表示を合わせる
+const initialModeRadio = document.querySelector(`input[name="mode"][value="${MODES.GEOJSON}"]`);
+initialModeRadio.checked = true;
+initialModeRadio.dispatchEvent(new Event('change'));
+
 // ========================================
 // ルート編集モードのイベントハンドラー
 // ========================================

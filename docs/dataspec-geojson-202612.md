@@ -67,7 +67,7 @@ MapEditor が出力するファイルは**作業用**であり、そのまま利
 
 また `point` / `route_waypoint` / `area` は**公開されません**（利用者アプリで描画しないため）。
 
-> 使用禁止施設（`type: "facility"`）は MapEditor で追加したものです。MapPublisher は（2026 年 12 月時点で）使用禁止施設を含む `Closure-*.geojson` を受け付けません。公開側の対応は別途行います。
+> 使用禁止施設（`type: "facility"`）は MapEditor で追加したものです。MapPublisher は `Closure-*.geojson` の通行止め地点と使用禁止施設をまとめて closures として公開します（施設は `spotId` も含めて公開）。利用者アプリ（minoh-hiking）の表示対応は別途行います。
 
 **MapEditor 側は出力形式を変更しません。** 編集に必要な識別子は作業ファイルに残したままとし、
 配信データとの差は MapPublisher が吸収します。編集の都合と配信の都合を分離することで、
