@@ -145,9 +145,9 @@ export const NON_CLOSURE_TYPES = [
 
 // 区分（kind）ごとのマーカースタイル。施設はスポット（青の正方形）に重ねて置くことが多いため、
 // 通行止め（円）・通行困難（ひし形）と見分けられるよう角の丸い正方形で描く。
-// prohibited: 使用禁止（赤の正方形に白の「×」）/ other: その他（橙の正方形に白の「!」）
+// prohibited: 使用禁止（赤の正方形に白の鍵＝閉鎖）/ other: その他（橙の正方形に白の「!」）
 export const FACILITY_STYLES = {
-    prohibited: { color: '#DC2626', glyph: 'cross', size: 20 },
+    prohibited: { color: '#DC2626', glyph: 'lock', size: 20 },
     other: { color: '#EA580C', glyph: 'exclamation', size: 20 }
 };
 
