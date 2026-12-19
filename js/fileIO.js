@@ -1166,6 +1166,25 @@ let restrictionFileLoaded = false;
 // 前回のファイルを読み込まずに追加することを、利用者が確かめたか（確かめるのはこのセッションで1回だけ）
 let restrictionAddWithoutLoadConfirmed = false;
 
+// ID重複でスキップしたときのお知らせ。追加した地点・施設とIDが重なると公開中のものが読み込まれないため、
+// 見落とされないよう黄色の警告で長めに出し、スキップしたIDを示す
+const RESTRICTION_SKIP_MESSAGE_MS = 8000;
+const RESTRICTION_SKIP_ID_DISPLAY_LIMIT = 10; // メッセージに並べるIDの上限（超えた分は件数だけ示す）
+
+// ID重複でスキップしたときにメッセージへ添える行（スキップしたID・名称と、対処のしかた）
+function restrictionSkipMessageLines(skipped) {
+    const shown = skipped.slice(0, RESTRICTION_SKIP_ID_DISPLAY_LIMIT)
+        .map(({ id, name }) => (name ? `${id}（${name}）` : id))
+        .join('、');
+    const rest = skipped.length > RESTRICTION_SKIP_ID_DISPLAY_LIMIT
+        ? ` ほか${skipped.length - RESTRICTION_SKIP_ID_DISPLAY_LIMIT}件` : '';
+
+    return [
+        `スキップしたID: ${shown}${rest}`,
+        '追加した地点・施設とIDが重なったときは、追加した側を削除してから読み込み直してください'
+    ];
+}
+
 // 取り込み対象の closure か判定する。
 // 公開ストア由来のgeojsonにはproperties.typeが無いため、typeの有無では絞り込まず、
 // 統合GeoJSON由来の既知type（と使用禁止施設）だけを除外する。
@@ -1228,7 +1247,7 @@ async function loadRestrictionFiles(files) {
     const facilityIds = FacilityEditor.getExistingFacilityIds();
     let closureCount = 0;
     let facilityCount = 0;
-    let skippedCount = 0;
+    const skipped = []; // ID重複でスキップした地点・施設 { id, name }
     let emptyFileLoaded = false; // 0件のファイル（全解除用）を読み込んだか
 
     for (const file of files) {
@@ -1263,7 +1282,7 @@ async function loadRestrictionFiles(files) {
             if (isImportableFacility(f)) {
                 // 既存IDと重複する施設はスキップ
                 if (f.properties.id && facilityIds.has(f.properties.id)) {
-                    skippedCount++;
+                    skipped.push({ id: f.properties.id, name: f.properties.name });
                     return;
                 }
                 normalizeImportedFacility(f, facilityIds);
@@ -1273,7 +1292,7 @@ async function loadRestrictionFiles(files) {
             } else if (isImportableClosure(f)) {
                 // 既存IDと重複する地点はスキップ
                 if (f.properties && f.properties.id && closureIds.has(f.properties.id)) {
-                    skippedCount++;
+                    skipped.push({ id: f.properties.id, name: f.properties.name });
                     return;
                 }
                 normalizeImportedClosure(f, closureIds);
@@ -1288,8 +1307,11 @@ async function loadRestrictionFiles(files) {
     FacilityEditor.updateFacilityDropdown();
 
     if (closureCount + facilityCount === 0) {
-        if (skippedCount > 0) {
-            showMessage(`${skippedCount}件すべてがID重複のためスキップされました`, 'warning');
+        if (skipped.length > 0) {
+            showMessage(
+                [`${skipped.length}件すべてがID重複のためスキップされました`, ...restrictionSkipMessageLines(skipped)].join('\n'),
+                'warning', { duration: RESTRICTION_SKIP_MESSAGE_MS }
+            );
         } else if (emptyFileLoaded) {
             showMessage('登録地点・使用禁止施設が0件のファイル（全解除用）を読み込みました', 'success');
         } else {
@@ -1301,9 +1323,17 @@ async function loadRestrictionFiles(files) {
     loadedFileCount++;
     updateFileCount();
 
-    const skipped = skippedCount > 0 ? `（${skippedCount}件のID重複をスキップ）` : '';
-    const lines = [`登録地点${closureCount}件・使用禁止施設${facilityCount}件を読み込みました${skipped}`];
+    const lines = [`登録地点${closureCount}件・使用禁止施設${facilityCount}件を読み込みました`];
     let messageType = 'success';
+    let duration; // 未指定ならメッセージの種類ごとの表示時間
+
+    // ID重複でスキップしたものがあれば、黄色の警告で長めに出す
+    if (skipped.length > 0) {
+        lines[0] += `（${skipped.length}件のID重複をスキップ）`;
+        lines.push(...restrictionSkipMessageLines(skipped));
+        messageType = 'warning';
+        duration = RESTRICTION_SKIP_MESSAGE_MS;
+    }
 
     // 使用禁止施設はスポットが基点。スポットを読み込んでいれば、位置・名称をスポットに合わせる
     if (facilityCount > 0) {
@@ -1311,7 +1341,7 @@ async function loadRestrictionFiles(files) {
         lines.push(...FacilityEditor.facilitySyncMessageLines(syncResult));
         if (syncResult.missing.length > 0) messageType = 'warning';
     }
-    showMessage(lines.join('\n'), messageType);
+    showMessage(lines.join('\n'), messageType, { duration });
 }
 
 // 登録地点・使用禁止施設のファイル読み込み（どちらのパネルの「ファイル読み込み」も同じ動き）
@@ -1429,6 +1459,23 @@ export async function confirmRestrictionAddStart(fileInputId) {
 // 出力ファイル名: Closure-yyyymmdd_Cx_Dy_Pz_Ow.geojson（C=通行止め / D=通行困難 / P=使用禁止 / O=その他 の件数）。
 // 先頭の「Closure-」は MapPublisher がファイルを見分けるのに使うため変えない
 async function exportRestrictionFile() {
+    // 件数はスポットとの照合（位置・名称を合わせるだけ）では変わらないため、先に数えておく
+    const closureCounts = ClosureEditor.getClosureCounts();
+    const facilityCounts = FacilityEditor.getFacilityCounts();
+
+    // 前回のファイルを読み込まずに出力するときは確かめる（「追加・移動」を始めるときの確認を素通りした場合の保険）。
+    // 1件も無いときは全解除用のファイルとして、下の「登録地点が0件です」で確かめる
+    const notLoadedWithData = !restrictionFileLoaded && (closureCounts.total + facilityCounts.total > 0);
+    if (notLoadedWithData) {
+        document.getElementById('restrictionNotLoadedExportCounts').textContent =
+            `登録地点${closureCounts.total}件・使用禁止施設${facilityCounts.total}件`;
+        document.getElementById('restrictionNotLoadedExportEmptyText').textContent =
+            closureCounts.total === 0 ? '登録地点が0件のため、公開中の通行止め・通行困難地点はすべて消えます。'
+            : facilityCounts.total === 0 ? '使用禁止施設が0件のため、公開中の使用禁止施設はすべて消えます。'
+            : '';
+        if (!(await confirmByDialog('restrictionNotLoadedExportDialog'))) return;
+    }
+
     const syncLines = [];
 
     // 使用禁止施設はスポットが基点。出力前にスポットの位置へ合わせ直し、合わせられないときは確かめる
@@ -1458,11 +1505,9 @@ async function exportRestrictionFile() {
         }
     }
 
-    const closureCounts = ClosureEditor.getClosureCounts();
-    const facilityCounts = FacilityEditor.getFacilityCounts();
-
-    // 登録地点が0件なら、公開中の登録地点がすべて消えることを確かめる（施設も0件なら全解除用）
-    if (closureCounts.total === 0) {
+    // 登録地点が0件なら、公開中の登録地点がすべて消えることを確かめる（施設も0件なら全解除用）。
+    // 前回のファイルを読み込まずに出力する確認を済ませたときは、そちらで確かめているため出さない
+    if (closureCounts.total === 0 && !notLoadedWithData) {
         document.getElementById('closureEmptyExportFacilityText').textContent = facilityCounts.total > 0
             ? `使用禁止施設（${facilityCounts.total}件）は出力します。`
             : '使用禁止施設も0件のため、公開中の使用禁止施設もすべて消えます（全解除用のファイル）。';

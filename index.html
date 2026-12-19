@@ -458,12 +458,39 @@
                 追加した後から読み込むと、追加したものと同じIDの地点・施設は読み込まれません。
             </p>
             <p class="modal-text">
-                初めてファイルを作る場合は「読み込まずに追加」を選んでください（以後は確かめません）。
+                初めてファイルを作る場合は「読み込まずに追加」を選んでください（以後、追加・移動では確かめません。出力時にもう一度確かめます）。
             </p>
             <div class="modal-actions">
                 <button class="modal-btn modal-btn-primary" value="load" autofocus>ファイルを読み込む</button>
                 <button class="modal-btn modal-btn-danger" value="add">読み込まずに追加</button>
                 <button class="modal-btn" value="cancel">キャンセル</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- 前回のファイルを読み込まずに出力するときの確認（登録地点・使用禁止施設が1件以上あるとき。0件なら全解除の確認で確かめる）。
+         「追加・移動」を始めるときの確認を素通りした場合の保険。初期フォーカスはキャンセルに置く -->
+    <dialog id="restrictionNotLoadedExportDialog" class="modal-box modal-dialog modal-dialog-wide" aria-labelledby="restrictionNotLoadedExportTitle">
+        <form method="dialog">
+            <div class="modal-title" id="restrictionNotLoadedExportTitle">前回のファイルを読み込まずに出力します</div>
+            <p class="modal-text">
+                このファイルの内容: <strong id="restrictionNotLoadedExportCounts"></strong>
+            </p>
+            <p class="modal-text">
+                MapPublisher で公開すると、公開中のデータがこのファイルの内容に置き換わり、
+                <strong>このファイルに無い公開中の登録地点・使用禁止施設は消えます。</strong>
+                <strong id="restrictionNotLoadedExportEmptyText"></strong>
+            </p>
+            <p class="modal-text">
+                公開中のデータに追加する場合はキャンセルし、前回のファイル（Closure-～.geojson）を読み込んでください。
+                ID重複のスキップが出たときは、追加した側の同じIDの地点・施設を削除し、もう一度読み込んでから追加し直してください。
+            </p>
+            <p class="modal-text">
+                初めてファイルを作る場合は「このまま出力」を選んでください。
+            </p>
+            <div class="modal-actions">
+                <button class="modal-btn modal-btn-danger" value="export">このまま出力</button>
+                <button class="modal-btn" value="cancel" autofocus>キャンセル</button>
             </div>
         </form>
     </dialog>
