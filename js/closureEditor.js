@@ -190,6 +190,7 @@ export function refreshSelectedClosureIcon() {
 function formatClosurePopup(feature) {
     const props = feature.properties || {};
     const lines = [`<strong>${escapeHtml(props.name || props.id || '')}</strong>`];
+    if (props.englishName) lines.push(escapeHtml(props.englishName));
 
     const kindLabel = CLOSURE_KIND_LABELS[props.kind] || CLOSURE_KIND_LABELS[CLOSURE_DEFAULT_KIND];
     lines.push(escapeHtml(kindLabel));
@@ -307,10 +308,13 @@ function setReasonRadios(value) {
     });
 }
 
-// 入力欄（名称・備考・解除予定・各ラジオ）をクリア
+// 入力欄（名称・英語名・備考・解除予定・各ラジオ）をクリア
 export function clearClosureInputs() {
     const nameInput = document.getElementById('selectedClosureName');
     if (nameInput) nameInput.value = '';
+
+    const englishNameInput = document.getElementById('closureEnglishName');
+    if (englishNameInput) englishNameInput.value = '';
 
     const noteInput = document.getElementById('closureNote');
     if (noteInput) noteInput.value = '';
@@ -352,6 +356,7 @@ export function highlightClosure(closureIndex) {
     // 区分は通行止め・通行困難のいずれか、登録理由は空文字なら「その他」が選択される
     const props = closure.feature.properties || {};
     document.getElementById('selectedClosureName').value = closure.name;
+    document.getElementById('closureEnglishName').value = props.englishName || '';
     document.getElementById('closureNote').value = props.note || '';
     document.getElementById('closureReopenDate').value = props.reopenDate || '';
     setKindRadios(props.kind === 'difficult' ? 'difficult' : CLOSURE_DEFAULT_KIND);

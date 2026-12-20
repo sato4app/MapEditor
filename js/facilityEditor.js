@@ -3,12 +3,12 @@
 // facilityのFeatureを保持し、通行止め・通行困難地点（closureEditor.js）と同じ1つのファイルで入出力する（fileIO.js）。
 //
 // 通行止め地点は位置そのものが情報だが、使用禁止施設はスポットが基点。
-// 施設はスポットID（spotId）でスポットを参照し、名称・位置はスポットに合わせる（どちらも直接は編集しない）。
+// 施設はスポットID（spotId）でスポットを参照し、名称・英語名・位置はスポットに合わせる（どれも直接は編集しない）。
 // - 地図をクリック: クリックした位置に近いスポットを一覧にし、選んだスポットの位置に施設を追加する
 // - 施設をドラッグして放す: 放した位置に近いスポットを一覧にし、選ぶとその施設をスポットに合わせる
 //   （キャンセル・一覧を閉じたときは元の位置に戻す）
 // - スポットとの照合（syncFacilitiesToSpots）: スポットの位置から1m以上ずれていれば施設をスポットの位置へ動かし、
-//   名称もスポットに合わせる。ファイルの読み込み・スポットの移動・出力のときに行う
+//   名称・英語名もスポットに合わせる。ファイルの読み込み・スポットの移動・出力のときに行う
 // スポットを読み込んでいないときは「追加・移動」を始めない（スポットの無い施設は登録しない）。
 // 前回のファイル（登録地点・使用禁止施設）を読み込んでいないときは、「追加・移動」を始める前に確かめる（fileIO.js）。
 
@@ -211,6 +211,7 @@ function applyFacilityColor(marker, colorOverride) {
 function formatFacilityPopup(feature) {
     const props = feature.properties || {};
     const lines = [`<strong>${escapeHtml(props.name || props.id || '')}</strong>`];
+    if (props.englishName) lines.push(escapeHtml(props.englishName));
 
     const kindLabel = FACILITY_KIND_LABELS[props.kind] || FACILITY_KIND_LABELS[FACILITY_DEFAULT_KIND];
     lines.push(escapeHtml(kindLabel));
@@ -324,9 +325,9 @@ function setKindRadios(value) {
     });
 }
 
-// 入力欄（名称・スポットID・備考・解除予定・区分）をクリア
+// 入力欄（名称・英語名・スポットID・備考・解除予定・区分）をクリア
 function clearFacilityInputs() {
-    ['selectedFacilityName', 'facilitySpotId', 'facilityNote', 'facilityReopenDate'].forEach(id => {
+    ['selectedFacilityName', 'facilityEnglishName', 'facilitySpotId', 'facilityNote', 'facilityReopenDate'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -368,6 +369,7 @@ function highlightFacility(facilityIndex) {
     // 区分は使用禁止・その他のいずれかが選択される
     const props = facility.feature.properties || {};
     document.getElementById('selectedFacilityName').value = facility.name;
+    document.getElementById('facilityEnglishName').value = props.englishName || '';
     document.getElementById('facilitySpotId').value = props.spotId || '';
     document.getElementById('facilityNote').value = props.note || '';
     document.getElementById('facilityReopenDate').value = props.reopenDate || '';
@@ -462,7 +464,7 @@ function restoreFacilityPosition(feature, coords) {
     if (marker) marker.setLatLng([coords[1], coords[0]]);
 }
 
-// 選んだスポットの位置に新しい施設を追加して選択する（名称・スポットIDはスポットのもの）
+// 選んだスポットの位置に新しい施設を追加して選択する（名称・英語名・スポットIDはスポットのもの）
 async function addFacilityAtSpot(spot) {
     const newFeature = {
         type: 'Feature',
@@ -470,6 +472,7 @@ async function addFacilityAtSpot(spot) {
             type: 'facility',
             id: nextFacilityId(getExistingFacilityIds()),
             name: spot.name || spot.id,
+            ...(spot.englishName ? { englishName: spot.englishName } : {}),
             spotId: spot.id,
             kind: FACILITY_DEFAULT_KIND,
             updatedAt: getDateIso()
@@ -635,7 +638,7 @@ export function normalizeFacilitySpotId(props) {
     else delete props.spotId;
 }
 
-// 統合GeoJSONのスポット一覧 { name, id, latlng, coordinates }。
+// 統合GeoJSONのスポット一覧 { name, englishName, id, latlng, coordinates }。englishName は無ければ空文字。
 // スポットIDは読み込み時・追加時に spot + 3桁 で振る（spotEditor.js）。念のため、IDが無ければ名称をIDとして使う
 function getSpotEntries() {
     const data = state.getLoadedData && state.getLoadedData();
@@ -646,9 +649,10 @@ function getSpotEntries() {
             && f.geometry && f.geometry.type === 'Point' && Array.isArray(f.geometry.coordinates))
         .map(f => {
             const name = toSpotText(f.properties.name);
+            const englishName = toSpotText(f.properties.englishName);
             const id = toSpotText(f.properties.id) || name;
             const [lng, lat] = f.geometry.coordinates;
-            return { name, id, latlng: L.latLng(lat, lng), coordinates: f.geometry.coordinates };
+            return { name, englishName, id, latlng: L.latLng(lat, lng), coordinates: f.geometry.coordinates };
         })
         .filter(spot => spot.id);
 }
@@ -669,10 +673,20 @@ function findFacilitySpot(feature, spots) {
         (here.distanceTo(spot.latlng) < here.distanceTo(best.latlng)) ? spot : best);
 }
 
-// 施設をスポットIDのスポットに照合し、位置（1m以上のずれ）と名称をスポットに合わせる。
+// 施設の英語名をスポットの英語名に合わせる。スポットに英語名が無ければ施設の英語名を消す。
+// 変わったら true を返す
+function applySpotEnglishName(props, spot) {
+    const englishName = spot.englishName || '';
+    if ((props.englishName || '') === englishName) return false;
+    if (englishName) props.englishName = englishName;
+    else delete props.englishName;
+    return true;
+}
+
+// 施設をスポットIDのスポットに照合し、位置（1m以上のずれ）と名称・英語名をスポットに合わせる。
 // ファイルの読み込み・スポットの移動・出力のときに呼ぶ（fileIO.js・app.js）。
 // 戻り値: { checked: スポットを読み込んでいて照合したか,
-//          moved: 位置を合わせた施設名, renamed: 名称を合わせた施設名, missing: スポットが見つからない施設名 }
+//          moved: 位置を合わせた施設名, renamed: 名称・英語名を合わせた施設名, missing: スポットが見つからない施設名 }
 export function syncFacilitiesToSpots() {
     const result = { checked: false, moved: [], renamed: [], missing: [] };
     if (state.features.length === 0) return result;
@@ -694,8 +708,11 @@ export function syncFacilitiesToSpots() {
         const spotName = spot.name || spot.id;
         let changed = false;
 
-        if (props.name !== spotName) {
-            props.name = spotName;
+        const nameChanged = props.name !== spotName;
+        if (nameChanged) props.name = spotName;
+        // 英語名は名称と同じく、スポットの値に合わせる（スポットで英語名を変えた・消したときも追う）
+        const englishNameChanged = applySpotEnglishName(props, spot);
+        if (nameChanged || englishNameChanged) {
             result.renamed.push(spotName);
             changed = true;
         }
@@ -735,7 +752,7 @@ export function facilitySyncMessageLines(result, { includeMissing = true } = {})
         lines.push(`使用禁止施設の位置をスポットに合わせました: ${result.moved.join('、')}`);
     }
     if (result.renamed.length > 0) {
-        lines.push(`使用禁止施設の名称をスポットに合わせました: ${result.renamed.join('、')}`);
+        lines.push(`使用禁止施設の名称・英語名をスポットに合わせました: ${result.renamed.join('、')}`);
     }
     if (includeMissing && result.missing.length > 0) {
         lines.push(`スポットが見つからない使用禁止施設があります: ${result.missing.join('、')}`);
@@ -898,9 +915,10 @@ async function applySpotCandidate(index) {
         return;
     }
 
-    // 動かした施設の名称・スポットID・位置をスポットに合わせる
+    // 動かした施設の名称・英語名・スポットID・位置をスポットに合わせる
     const props = target.properties || (target.properties = {});
     props.name = candidate.name || candidate.id;
+    applySpotEnglishName(props, candidate);
     props.spotId = candidate.id;
     const needsElevation = placeFacilityAtSpot(target, candidate);
     touchUpdatedAt(target);

@@ -686,6 +686,25 @@ document.getElementById('selectedClosureName').addEventListener('blur', function
     showMessage('登録地点名を更新しました', 'success');
 });
 
+// 英語名（englishName）のフォーカス離脱時の処理。空欄にすると英語名を消去する
+// （minoh-hiking は English 表示のとき英語名を出し、無ければ日本語の名称を出す）
+document.getElementById('closureEnglishName').addEventListener('blur', function () {
+    const feature = ClosureEditor.state.selectedFeature;
+    if (!feature || !feature.properties) return;
+
+    const newValue = this.value.trim();
+    this.value = newValue;
+    const currentValue = feature.properties.englishName || '';
+    if (newValue === currentValue) return;
+
+    if (newValue) feature.properties.englishName = newValue;
+    else delete feature.properties.englishName;
+    ClosureEditor.touchUpdatedAt(feature);
+    ClosureEditor.updateClosurePopup(feature);
+
+    showMessage(newValue ? '英語名を更新しました' : '英語名を消去しました', 'success');
+});
+
 // 備考（note）のフォーカス離脱時の処理
 document.getElementById('closureNote').addEventListener('blur', function () {
     const feature = ClosureEditor.state.selectedFeature;

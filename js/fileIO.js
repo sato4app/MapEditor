@@ -1364,15 +1364,16 @@ export function setupRestrictionFileLoad() {
 }
 
 // closureフィーチャーをスキーマ準拠のプロパティ順に整形（出力時）
-// 出力順: type → id → name → kind →（reason）→（note）→（relatedRoute）→（reopenDate）→ updatedAt
+// 出力順: type → id → name →（englishName）→ kind →（reason）→（note）→（relatedRoute）→（reopenDate）→ updatedAt
 function buildClosureExportFeature(feature) {
     const p = feature.properties || {};
     const props = {
         type: 'closure',
         id: p.id || '',
-        name: p.name || '',
-        kind: (p.kind === 'difficult') ? 'difficult' : CLOSURE_DEFAULT_KIND
+        name: p.name || ''
     };
+    if (p.englishName) props.englishName = p.englishName;
+    props.kind = (p.kind === 'difficult') ? 'difficult' : CLOSURE_DEFAULT_KIND;
     if (p.reason) props.reason = p.reason;
     if (p.note) props.note = p.note;
     if (p.relatedRoute) props.relatedRoute = p.relatedRoute;
@@ -1391,16 +1392,17 @@ function buildClosureExportFeature(feature) {
 }
 
 // facilityフィーチャーをプロパティ順に整形（出力時）
-// 出力順: type → id → name → spotId → kind →（note）→（reopenDate）→ updatedAt
+// 出力順: type → id → name →（englishName）→ spotId → kind →（note）→（reopenDate）→ updatedAt
 function buildFacilityExportFeature(feature) {
     const p = feature.properties || {};
     const props = {
         type: 'facility',
         id: p.id || '',
-        name: p.name || '',
-        spotId: p.spotId || '',
-        kind: (p.kind === 'other') ? 'other' : FACILITY_DEFAULT_KIND
+        name: p.name || ''
     };
+    if (p.englishName) props.englishName = p.englishName;
+    props.spotId = p.spotId || '';
+    props.kind = (p.kind === 'other') ? 'other' : FACILITY_DEFAULT_KIND;
     if (p.note) props.note = p.note;
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
