@@ -145,10 +145,12 @@ export const NON_CLOSURE_TYPES = [
 
 // 区分（kind）ごとのマーカースタイル。施設はスポット（青の正方形）に重ねて置くことが多いため、
 // 通行止め（円）・通行困難（ひし形）と見分けられるよう角の丸い正方形で描く。
-// prohibited: 使用禁止（赤の正方形に白の鍵＝閉鎖）/ other: その他（橙の正方形に白の「!」）
+// prohibited: 使用禁止（黄の正方形に黒の鍵＝閉鎖）/ other: その他（橙の正方形に白の「!」）
+// 使用禁止の地色は通行困難（CLOSURE_STYLES.difficult）と同じ黄。黄の地では白が見えにくいため、
+// 記号は通行困難の「!」と同じ黒で描く（glyphColor）
 export const FACILITY_STYLES = {
-    prohibited: { color: '#DC2626', glyph: 'lock', size: 20 },
-    other: { color: '#EA580C', glyph: 'exclamation', size: 20 }
+    prohibited: { color: '#FACC15', glyph: 'lock', glyphColor: '#111827', size: 20 },
+    other: { color: '#EA580C', glyph: 'exclamation', glyphColor: '#ffffff', size: 20 }
 };
 
 // 新規登録時の既定の区分。読み込んだデータの区分が不正な場合もこの値へ寄せる

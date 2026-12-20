@@ -129,7 +129,8 @@ export function addLoadedFacility(feature) {
 // ===== マーカーの描画 =====
 
 // 角の丸い正方形に白の縁を付け、中に記号（鍵・!）を描く（s×s の領域）。
-// 記号は通常は白。ハイライト中は地色がアクアになり白では見えないため黒で描く。
+// 記号の色は区分ごとの glyphColor（黄の地の使用禁止は黒、橙の地のその他は白）。
+// ハイライト中は地色がアクアになり白では見えないため黒で描く。
 // MapPublisher の施設マーカー（render.js）と同じ形にしてある
 function facilityShape(s, color, glyphName, glyphColor) {
     const edge = Math.max(1.5, s * 0.08);   // 外側の白の縁（地図の線から切り離すため）
@@ -170,7 +171,7 @@ function facilityShape(s, color, glyphName, glyphColor) {
 function facilityShapeHtml(kind, colorOverride) {
     const style = FACILITY_STYLES[kind] || FACILITY_STYLES[FACILITY_DEFAULT_KIND];
     const color = colorOverride || style.color;
-    const glyphColor = colorOverride ? '#111827' : '#ffffff';
+    const glyphColor = colorOverride ? '#111827' : (style.glyphColor || '#ffffff');
     const box = FACILITY_ICON_BOX;
     const size = style.size;
     const offset = (box - size) / 2; // 当たり領域の中央に形状を置く

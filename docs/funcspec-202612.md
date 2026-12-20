@@ -700,7 +700,7 @@ Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件
 
 | 区分（`kind`） | 形状 | 色 | 描画サイズ |
 |---------------|------|----|-----------|
-| `prohibited`（使用禁止） | 角の丸い正方形（白の縁）に白の鍵（閉鎖） | 赤 `#DC2626` | 20px |
+| `prohibited`（使用禁止） | 角の丸い正方形（白の縁）に黒 `#111827` の鍵（閉鎖） | 黄 `#FACC15`（通行困難と同じ） | 20px |
 | `other`（その他） | 角の丸い正方形（白の縁）に白の「!」 | 橙 `#EA580C` | 20px |
 
 - アイコンの当たり領域は 36×36px の正方形
@@ -844,7 +844,7 @@ Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件
 | `area` | ポリゴン | シアン `#00ffff` | 境界線太さ 3、塗り不透明度 0.2 |
 | `closure`（`closed`） | 歩行者通行止め風 | 赤 `#DC2626` | 20px（当たり領域 36×36px） |
 | `closure`（`difficult`） | 警戒標識風（ひし形） | 黄 `#FACC15` | 24px（当たり領域 36×36px） |
-| `facility`（`prohibited`） | 角の丸い正方形に鍵 | 赤 `#DC2626` | 20px（当たり領域 36×36px） |
+| `facility`（`prohibited`） | 角の丸い正方形に鍵 | 黄 `#FACC15` | 20px（当たり領域 36×36px） |
 | `facility`（`other`） | 角の丸い正方形に「!」 | 橙 `#EA580C` | 20px（当たり領域 36×36px） |
 
 `ポイントGPS`・`spot`・`closure` の色・形状は公開先の地図（minoh-hiking）のマーカーに合わせています。`ポイントGPS`〜`area` は `DEFAULTS.FEATURE_STYLES`、`closure` は `CLOSURE_STYLES` / `CLOSURE_ICON_BOX` / `CLOSURE_HIGHLIGHT_COLOR`、`facility` は `FACILITY_STYLES` / `FACILITY_ICON_BOX` / `FACILITY_HIGHLIGHT_COLOR` に定義します。新規登録時の既定値は `CLOSURE_DEFAULT_KIND`（`closed`）/ `CLOSURE_DEFAULT_REASON`（`工事`）/ `FACILITY_DEFAULT_KIND`（`prohibited`）で定義します。
