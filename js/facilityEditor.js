@@ -15,7 +15,7 @@
 import {
     MODES, FACILITY_STYLES, FACILITY_ICON_BOX, FACILITY_HIGHLIGHT_COLOR, FACILITY_KIND_LABELS,
     FACILITY_DEFAULT_KIND, FACILITY_NEAREST_SPOT_COUNT, FACILITY_SPOT_CANDIDATE_COLOR,
-    FACILITY_SPOT_SYNC_TOLERANCE_M
+    FACILITY_SPOT_SYNC_TOLERANCE_M, RESTRICTION_DATE_LABELS
 } from './constants.js';
 import { showMessage } from './message.js';
 import { escapeHtml } from './popup.js';
@@ -215,7 +215,8 @@ function formatFacilityPopup(feature) {
 
     const kindLabel = FACILITY_KIND_LABELS[props.kind] || FACILITY_KIND_LABELS[FACILITY_DEFAULT_KIND];
     lines.push(escapeHtml(kindLabel));
-    // 解除予定日（YYYY-MM-DD）。過ぎていれば注記する
+    // 規制開始日・解除予定日（YYYY-MM-DD）。解除予定日を過ぎていれば注記する
+    if (props.startDate) lines.push(`規制開始: ${escapeHtml(props.startDate)}`);
     if (props.reopenDate) {
         const passed = props.reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
         lines.push(`解除予定: ${escapeHtml(props.reopenDate)}${passed}`);
@@ -325,9 +326,9 @@ function setKindRadios(value) {
     });
 }
 
-// 入力欄（名称・英語名・スポットID・備考・解除予定・区分）をクリア
+// 入力欄（名称・英語名・スポットID・備考・規制開始・解除予定・区分）をクリア
 function clearFacilityInputs() {
-    ['selectedFacilityName', 'facilityEnglishName', 'facilitySpotId', 'facilityNote', 'facilityReopenDate'].forEach(id => {
+    ['selectedFacilityName', 'facilityEnglishName', 'facilitySpotId', 'facilityNote', 'facilityStartDate', 'facilityReopenDate'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -372,6 +373,7 @@ function highlightFacility(facilityIndex) {
     document.getElementById('facilityEnglishName').value = props.englishName || '';
     document.getElementById('facilitySpotId').value = props.spotId || '';
     document.getElementById('facilityNote').value = props.note || '';
+    document.getElementById('facilityStartDate').value = props.startDate || '';
     document.getElementById('facilityReopenDate').value = props.reopenDate || '';
     setKindRadios(props.kind === 'other' ? 'other' : FACILITY_DEFAULT_KIND);
 
@@ -963,20 +965,26 @@ function closeSpotList() {
 
 // ===== パネルのイベント =====
 
-// 解除予定日（reopenDate）の設定。空文字は未定としてプロパティごと削除する
-function setFacilityReopenDate(value) {
+// 規制開始日（startDate）・解除予定日（reopenDate）の設定。空文字は未定としてプロパティごと削除する
+function setFacilityDate(key, value) {
     const feature = state.selectedFeature;
     if (!feature || !feature.properties) return;
 
-    const currentDate = feature.properties.reopenDate || '';
-    if (value === currentDate) return;
+    const props = feature.properties;
+    if (value === (props[key] || '')) return;
 
-    if (value) feature.properties.reopenDate = value;
-    else delete feature.properties.reopenDate;
+    if (value) props[key] = value;
+    else delete props[key];
     touchUpdatedAt(feature);
     updateFacilityPopup(feature);
 
-    showMessage(value ? '解除予定を更新しました' : '解除予定を未定にしました', 'success');
+    const label = RESTRICTION_DATE_LABELS[key];
+    // 規制開始が解除予定より後になっていれば知らせる（入力した日付はそのまま保存する）
+    if (props.startDate && props.reopenDate && props.startDate > props.reopenDate) {
+        showMessage(`${label}を更新しました\n規制開始が解除予定より後の日付になっています`, 'warning');
+        return;
+    }
+    showMessage(value ? `${label}を更新しました` : `${label}を未定にしました`, 'success');
 }
 
 function setupPanelEvents() {
@@ -1004,15 +1012,18 @@ function setupPanelEvents() {
         showMessage('備考を更新しました', 'success');
     });
 
-    // 解除予定（date入力）の変更時の処理。日付が確定したとき・消去したときに発生する
-    document.getElementById('facilityReopenDate').addEventListener('change', function () {
-        setFacilityReopenDate(this.value);
-    });
-
-    // 「未定」ボタン: 解除予定を消去する
-    document.getElementById('clearFacilityReopenDateBtn').addEventListener('click', function () {
-        document.getElementById('facilityReopenDate').value = '';
-        setFacilityReopenDate('');
+    // 規制開始・解除予定（date入力）の変更時の処理。日付が確定したとき・消去したときに発生する。
+    // 「未定」ボタンは日付を消去する
+    [
+        { inputId: 'facilityStartDate', clearButtonId: 'clearFacilityStartDateBtn', key: 'startDate' },
+        { inputId: 'facilityReopenDate', clearButtonId: 'clearFacilityReopenDateBtn', key: 'reopenDate' }
+    ].forEach(({ inputId, clearButtonId, key }) => {
+        const input = document.getElementById(inputId);
+        input.addEventListener('change', () => setFacilityDate(key, input.value));
+        document.getElementById(clearButtonId).addEventListener('click', () => {
+            input.value = '';
+            setFacilityDate(key, '');
+        });
     });
 
     // 区分（kind）ラジオボタン

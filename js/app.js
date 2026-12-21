@@ -1,6 +1,6 @@
 // メインアプリケーションファイル
 
-import { MODES } from './constants.js';
+import { MODES, RESTRICTION_DATE_LABELS } from './constants.js';
 import { showMessage } from './message.js';
 import { updateStats } from './stats.js';
 import { initializeMap } from './mapCore.js';
@@ -721,31 +721,40 @@ document.getElementById('closureNote').addEventListener('blur', function () {
     showMessage('備考を更新しました', 'success');
 });
 
-// 解除予定日（reopenDate）の設定。空文字は未定としてプロパティごと削除する
-function setClosureReopenDate(value) {
+// 規制開始日（startDate）・解除予定日（reopenDate）の設定。空文字は未定としてプロパティごと削除する
+function setClosureDate(key, value) {
     const feature = ClosureEditor.state.selectedFeature;
     if (!feature || !feature.properties) return;
 
-    const currentDate = feature.properties.reopenDate || '';
-    if (value === currentDate) return;
+    const props = feature.properties;
+    if (value === (props[key] || '')) return;
 
-    if (value) feature.properties.reopenDate = value;
-    else delete feature.properties.reopenDate;
+    if (value) props[key] = value;
+    else delete props[key];
     ClosureEditor.touchUpdatedAt(feature);
     ClosureEditor.updateClosurePopup(feature);
 
-    showMessage(value ? '解除予定を更新しました' : '解除予定を未定にしました', 'success');
+    const label = RESTRICTION_DATE_LABELS[key];
+    // 規制開始が解除予定より後になっていれば知らせる（入力した日付はそのまま保存する）
+    if (props.startDate && props.reopenDate && props.startDate > props.reopenDate) {
+        showMessage(`${label}を更新しました\n規制開始が解除予定より後の日付になっています`, 'warning');
+        return;
+    }
+    showMessage(value ? `${label}を更新しました` : `${label}を未定にしました`, 'success');
 }
 
-// 解除予定（date入力）の変更時の処理。日付が確定したとき・消去したときに発生する
-document.getElementById('closureReopenDate').addEventListener('change', function () {
-    setClosureReopenDate(this.value);
-});
-
-// 「未定」ボタン: 解除予定を消去する
-document.getElementById('clearClosureReopenDateBtn').addEventListener('click', function () {
-    document.getElementById('closureReopenDate').value = '';
-    setClosureReopenDate('');
+// 規制開始・解除予定（date入力）の変更時の処理。日付が確定したとき・消去したときに発生する。
+// 「未定」ボタンは日付を消去する
+[
+    { inputId: 'closureStartDate', clearButtonId: 'clearClosureStartDateBtn', key: 'startDate' },
+    { inputId: 'closureReopenDate', clearButtonId: 'clearClosureReopenDateBtn', key: 'reopenDate' }
+].forEach(({ inputId, clearButtonId, key }) => {
+    const input = document.getElementById(inputId);
+    input.addEventListener('change', () => setClosureDate(key, input.value));
+    document.getElementById(clearButtonId).addEventListener('click', () => {
+        input.value = '';
+        setClosureDate(key, '');
+    });
 });
 
 // 区分（kind）ラジオボタンの変更イベントリスナー

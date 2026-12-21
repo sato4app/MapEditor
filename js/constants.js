@@ -141,6 +141,13 @@ export const NON_CLOSURE_TYPES = [
     'ポイントGPS', 'point', 'route', 'route_waypoint', 'spot', 'スポット', 'area', 'facility'
 ];
 
+// 登録地点・使用禁止施設に共通の日付（YYYY-MM-DD）の表示ラベル。キーはプロパティ名。
+// startDate: 規制（通行止め・通行困難・使用禁止）を始める日 / reopenDate: 解除予定日
+export const RESTRICTION_DATE_LABELS = {
+    startDate: '規制開始',
+    reopenDate: '解除予定'
+};
+
 // ===== 使用禁止施設（facility）の表示 =====
 
 // 区分（kind）ごとのマーカースタイル。施設はスポット（青の正方形）に重ねて置くことが多いため、

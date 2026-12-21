@@ -1364,7 +1364,7 @@ export function setupRestrictionFileLoad() {
 }
 
 // closureフィーチャーをスキーマ準拠のプロパティ順に整形（出力時）
-// 出力順: type → id → name →（englishName）→ kind →（reason）→（note）→（relatedRoute）→（reopenDate）→ updatedAt
+// 出力順: type → id → name →（englishName）→ kind →（reason）→（note）→（relatedRoute）→（startDate）→（reopenDate）→ updatedAt
 function buildClosureExportFeature(feature) {
     const p = feature.properties || {};
     const props = {
@@ -1377,6 +1377,7 @@ function buildClosureExportFeature(feature) {
     if (p.reason) props.reason = p.reason;
     if (p.note) props.note = p.note;
     if (p.relatedRoute) props.relatedRoute = p.relatedRoute;
+    if (p.startDate) props.startDate = p.startDate;
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
 
@@ -1392,7 +1393,7 @@ function buildClosureExportFeature(feature) {
 }
 
 // facilityフィーチャーをプロパティ順に整形（出力時）
-// 出力順: type → id → name →（englishName）→ spotId → kind →（note）→（reopenDate）→ updatedAt
+// 出力順: type → id → name →（englishName）→ spotId → kind →（note）→（startDate）→（reopenDate）→ updatedAt
 function buildFacilityExportFeature(feature) {
     const p = feature.properties || {};
     const props = {
@@ -1404,6 +1405,7 @@ function buildFacilityExportFeature(feature) {
     props.spotId = p.spotId || '';
     props.kind = (p.kind === 'other') ? 'other' : FACILITY_DEFAULT_KIND;
     if (p.note) props.note = p.note;
+    if (p.startDate) props.startDate = p.startDate;
     if (p.reopenDate) props.reopenDate = p.reopenDate;
     props.updatedAt = p.updatedAt || '';
 

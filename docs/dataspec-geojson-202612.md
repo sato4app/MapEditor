@@ -64,6 +64,7 @@ MapEditor が出力するファイルは**作業用**であり、そのまま利
 | `spot` | `id` / `source` / `description` | 表示に使わない。ルートはスポットを `name` で参照するため `id` は参照されない |
 | `ポイントGPS` | `pointId` | `id` と同値のため |
 | `route` | `startPoint` / `endPoint` | 端点は `startPointGPS` / `endPointGPS` の座標で渡すため、ID 参照は不要 |
+| `closure` / `facility` | `startDate` | 公開API 契約に無いため（2026-12-21 時点）。公開するには MapPublisher と minoh-hiking の対応が必要 |
 
 また `point` / `route_waypoint` / `area` は**公開されません**（利用者アプリで描画しないため）。
 
@@ -577,10 +578,11 @@ Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件
 | `reason` | String | | 登録理由。値があるときのみ出力。標準値は `工事` / `倒木` / `落石`（新規登録時の既定値は `工事`。画面上の「その他」は値なしとして扱う） |
 | `note` | String | | 備考。値があるときのみ出力 |
 | `relatedRoute` | String | | 関連ルート ID。値があるときのみ出力（入力に含まれていれば保持して再出力。UI からの設定手段はなし） |
+| `startDate` | String (YYYY-MM-DD) | | 規制開始日（通行止め・通行困難を始める日・始めた日）。値があるときのみ出力（未定なら出力しない）。登録地点パネルの「規制開始」で設定。`reopenDate` より後の日付でも出力する（MapEditor は入力時に警告するだけ）。**現在は公開されない**（[1.2 節](#12-公開との関係mappublisher)） |
 | `reopenDate` | String (YYYY-MM-DD) | | 解除予定日。値があるときのみ出力（未定なら出力しない）。日付で書けない見込みは `note` に書く。公開API 契約 3.1 で公開対象 |
 | `updatedAt` | String (YYYY-MM-DD) | ○ | 地点の最終更新日（追加・移動・属性編集・標高付与で更新） |
 
-**プロパティの出力順**: `type` → `id` → `name` →（`englishName`）→ `kind` →（`reason`）→（`note`）→（`relatedRoute`）→（`reopenDate`）→ `updatedAt`
+**プロパティの出力順**: `type` → `id` → `name` →（`englishName`）→ `kind` →（`reason`）→（`note`）→（`relatedRoute`）→（`startDate`）→（`reopenDate`）→ `updatedAt`
 
 #### 5.3.2 `kind`（区分）の値
 
@@ -665,10 +667,11 @@ Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件
 | `spotId` | String | ○ | 基点のスポットの `id`（例 `spot012`）。MapEditor で施設を追加したときは必ず付く。常に出力する（`spotId` の無い施設を読み込んだ場合は空文字） |
 | `kind` | `"prohibited"` / `"other"` | ○ | 区分。必ずいずれかを出力（新規登録時の既定値は `"prohibited"`） |
 | `note` | String | | 備考。値があるときのみ出力 |
+| `startDate` | String (YYYY-MM-DD) | | 規制開始日（使用禁止を始める日・始めた日）。値があるときのみ出力。登録施設パネルの「規制開始」で設定。扱いは通行禁止・通行困難地点と同じ（[5.3.1 節](#531-プロパティ)） |
 | `reopenDate` | String (YYYY-MM-DD) | | 解除予定日。値があるときのみ出力 |
 | `updatedAt` | String (YYYY-MM-DD) | ○ | 施設の最終更新日（追加・移動・属性編集・標高付与・スポットに合わせたときに更新） |
 
-**プロパティの出力順**: `type` → `id` → `name` →（`englishName`）→ `spotId` → `kind` →（`note`）→（`reopenDate`）→ `updatedAt`
+**プロパティの出力順**: `type` → `id` → `name` →（`englishName`）→ `spotId` → `kind` →（`note`）→（`startDate`）→（`reopenDate`）→ `updatedAt`
 
 #### 5.5.2 `kind`（区分）の値
 
@@ -822,9 +825,10 @@ GeoJSON 読み込み時、MapEditor はファイルレベルで次の処理を�
 ---
 
 **作成日**: 2026 年 8 月 17 日
-**バージョン**: 2.16（ファイル名の「その他」件数を必要なときだけ付与）
+**バージョン**: 2.17（登録地点・使用禁止施設に規制開始日を追加）
 
 **変更履歴**:
+- v2.17 (2026-12-21): 通行禁止・通行困難地点と使用禁止施設に規制開始日 `startDate`（`YYYY-MM-DD`・任意。値があるときのみ `reopenDate` の前に出力）を追加（[5.3.1 節](#531-プロパティ)・[5.5.1 節](#551-プロパティ)）。公開API 契約に無いため、MapPublisher の整形で落とされる旨を [1.2 節](#12-公開との関係mappublisher)に追記。
 - v2.16 (2026-12-21): 登録地点・使用禁止施設ファイルの名前から `_O{その他件数}` を外し、区分 `other`（その他）が 1 件以上あるときだけ末尾に `_Other{件数}` を付けるよう変更（その他は当面運用しないため。[5.1 節](#51-ファイル名)・1 章の図）。
 - v2.15 (2026-12-20): 通行禁止・通行困難地点と使用禁止施設に英語名 `englishName`（任意。値があるときのみ `name` の直後に出力）を追加（[5.3.1 節](#531-プロパティ)・[5.5.1 節](#551-プロパティ)・出力例）。使用禁止施設の英語名は基点のスポットの英語名に合わせる（[5.5.4 節](#554-スポットとの照合)）。使用禁止施設（`prohibited`）の MapEditor での表示を黄 `#FACC15` の地に黒の鍵に変更（[5.5.2 節](#552-kind区分の値)）。
 - v2.14 (2026-12-18): 使用禁止施設（`type: "facility"`）を追加し、通行禁止・通行困難地点と 1 つのファイルで入出力するよう変更（[5 章](#5-通行禁止通行困難地点使用禁止施設ファイル仕様mapeditor-専用入出力)。ファイル名に `P`・`O` を追加、読み込み時の振り分け、[5.5 節](#55-使用禁止施設の-feature-仕様)を追加）。スポット ID を `spot{3桁}` にそろえ、読み込み時・新規作成時に振るよう変更（[4.2.4 節](#424-スポットtype-spot)）。統合 GeoJSON のトップレベルに `lastSpotIdNumber` を追加（[4.3 節](#43-トップレベルのプロパティ)）。読み込み処理・出力処理・公開との関係に追記。

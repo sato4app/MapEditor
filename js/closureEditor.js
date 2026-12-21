@@ -195,7 +195,8 @@ function formatClosurePopup(feature) {
     const kindLabel = CLOSURE_KIND_LABELS[props.kind] || CLOSURE_KIND_LABELS[CLOSURE_DEFAULT_KIND];
     lines.push(escapeHtml(kindLabel));
     if (props.reason) lines.push(`理由: ${escapeHtml(props.reason)}`);
-    // 解除予定日（YYYY-MM-DD）。過ぎていれば minoh-hiking と同じく注記する
+    // 規制開始日・解除予定日（YYYY-MM-DD）。解除予定日を過ぎていれば minoh-hiking と同じく注記する
+    if (props.startDate) lines.push(`規制開始: ${escapeHtml(props.startDate)}`);
     if (props.reopenDate) {
         const passed = props.reopenDate < getDateIso() ? '（予定日を過ぎています）' : '';
         lines.push(`解除予定: ${escapeHtml(props.reopenDate)}${passed}`);
@@ -308,19 +309,12 @@ function setReasonRadios(value) {
     });
 }
 
-// 入力欄（名称・英語名・備考・解除予定・各ラジオ）をクリア
+// 入力欄（名称・英語名・備考・規制開始・解除予定・各ラジオ）をクリア
 export function clearClosureInputs() {
-    const nameInput = document.getElementById('selectedClosureName');
-    if (nameInput) nameInput.value = '';
-
-    const englishNameInput = document.getElementById('closureEnglishName');
-    if (englishNameInput) englishNameInput.value = '';
-
-    const noteInput = document.getElementById('closureNote');
-    if (noteInput) noteInput.value = '';
-
-    const reopenInput = document.getElementById('closureReopenDate');
-    if (reopenInput) reopenInput.value = '';
+    ['selectedClosureName', 'closureEnglishName', 'closureNote', 'closureStartDate', 'closureReopenDate'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
 
     setKindRadios(null);
     setReasonRadios(null);
@@ -358,6 +352,7 @@ export function highlightClosure(closureIndex) {
     document.getElementById('selectedClosureName').value = closure.name;
     document.getElementById('closureEnglishName').value = props.englishName || '';
     document.getElementById('closureNote').value = props.note || '';
+    document.getElementById('closureStartDate').value = props.startDate || '';
     document.getElementById('closureReopenDate').value = props.reopenDate || '';
     setKindRadios(props.kind === 'difficult' ? 'difficult' : CLOSURE_DEFAULT_KIND);
     setReasonRadios(props.reason || '');
