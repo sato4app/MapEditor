@@ -67,7 +67,7 @@
 | GPS ポイント | Excel(.xlsx)。必須列: ポイントID・名称・英語名・緯度・経度（英語名は値が空でも可）、任意列: 標高・備考（最大 1000 行） | ― |
 | 統合 GeoJSON | `.geojson`（複数同時選択可） | `MapGPS-{YYYYMMDD}_P{ポイント数}_R{ルート数}_S{スポット数}.geojson` |
 | ルート・スポットの名称 | Excel(.xlsx)。「ルート」シート（ルートID・名称・英語名）と「スポット」シート（名称・英語名）。位置情報は扱わない（各シート最大 1000 行） | `RouteSpot-{YYYYMMDD}_R{ルート数}_S{スポット数}.xlsx` |
-| 通行止め・通行困難地点・使用禁止施設 | `.geojson` / `.json`（複数同時選択可）。1 つのファイルに両方が入り、`type`（`closure` / `facility`）で振り分ける | `Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件数}_O{その他件数}.geojson` |
+| 通行止め・通行困難地点・使用禁止施設 | `.geojson` / `.json`（複数同時選択可）。1 つのファイルに両方が入り、`type`（`closure` / `facility`）で振り分ける | `Closure-{YYYYMMDD}_C{通行止め件数}_D{通行困難件数}_P{使用禁止件数}.geojson`（施設の区分「その他」が 1 件以上あるときだけ末尾に `_Other{件数}`） |
 | 比較用ルート | `.geojson` / `.json`（複数同時選択可）。今のデータにあるルートの中間点を置き換える候補として使い、統合 GeoJSON には含めない | ― |
 
 フォーマットの詳細は [docs/dataspec-geojson-202612.md](docs/dataspec-geojson-202612.md) を参照。

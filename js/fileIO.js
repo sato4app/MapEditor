@@ -1458,7 +1458,8 @@ export async function confirmRestrictionAddStart(fileInputId) {
 }
 
 // 登録地点・使用禁止施設を1つのファイルに出力する。
-// 出力ファイル名: Closure-yyyymmdd_Cx_Dy_Pz_Ow.geojson（C=通行止め / D=通行困難 / P=使用禁止 / O=その他 の件数）。
+// 出力ファイル名: Closure-yyyymmdd_Cx_Dy_Pz.geojson（C=通行止め / D=通行困難 / P=使用禁止 の件数）。
+// 施設の区分「その他」は当面運用しないため、1件以上あるときだけ末尾に _Other{件数} を付ける。
 // 先頭の「Closure-」は MapPublisher がファイルを見分けるのに使うため変えない
 async function exportRestrictionFile() {
     // 件数はスポットとの照合（位置・名称を合わせるだけ）では変わらないため、先に数えておく
@@ -1530,7 +1531,9 @@ async function exportRestrictionFile() {
     const dataStr = JSON.stringify(exportData, null, 2);
     const blob = new Blob([dataStr], { type: 'application/json' });
     const filename = `Closure-${getDateString()}_C${closureCounts.closed}_D${closureCounts.difficult}`
-        + `_P${facilityCounts.prohibited}_O${facilityCounts.other}.geojson`;
+        + `_P${facilityCounts.prohibited}`
+        + (facilityCounts.other > 0 ? `_Other${facilityCounts.other}` : '')
+        + '.geojson';
 
     const saved = await saveBlobAsFile(blob, filename);
     if (saved) {
